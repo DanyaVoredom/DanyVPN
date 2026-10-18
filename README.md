@@ -5,7 +5,7 @@
 ## Бот
 
 Расположение: /opt/DanyVPN
-Сервис: systemd DanyVPN.service, запуск /opt/DanyVPN/.venv/bin/python /opt/DanyVPN/bot.py
+Сервис: systemd danyvpn.service, запуск /opt/DanyVPN/.venv/bin/python /opt/DanyVPN/bot.py
 
 Функции:
 - выдача бесплатной подписки при первом запуске (ссылка одинакова для всех)
@@ -27,7 +27,7 @@ cd /opt/DanyVPN && .venv/bin/python -m unittest tests
 ## Бэкапы
 
 backup.py копирует базы danyvpn.db и x-ui.db в /opt/DanyVPN/backups, хранит 14 последних.
-Таймер: DanyVPN-backup.timer, ежедневно.
+Таймер: danyvpn-backup.timer, ежедневно.
 
 ## Связанные сервисы
 
@@ -46,7 +46,7 @@ dev - рабочая, prod - стабильная.
 
 ## Персональные подписки
 
-Flask-фронт на 127.0.0.1:2087 (systemd DanyVPN-web.service, gunicorn).
+Flask-фронт на 127.0.0.1:2087 (systemd danyvpn-web.service, gunicorn).
 Caddy на 443 обслуживает 2089/2090/2092/2093 и чужие домены. Публичный адрес: https://danyvpn.cloudpub.ru
 
 Эндпоинты:
@@ -58,6 +58,6 @@ Caddy на 443 обслуживает 2089/2090/2092/2093 и чужие доме
 
 Генерация ссылок: links.py, тянет inbounds и клиентов из /etc/x-ui/x-ui.db, sing-box для hysteria2.
 Ключи VLESS Encryption (2088, 2091) в vlessenc.json, обновляются автоматически через xray vlessenc.
-Перегенерация /sub: gen_sub.py по таймеру DanyVPN-subgen.timer (раз в час).
+Перегенерация /sub: gen_sub.py по таймеру danyvpn-subgen.timer (раз в час).
 
 Бот создаёт клиента в x-ui по tg_id через subs.py, выдаёт ссылку /s/<sub_id>.
