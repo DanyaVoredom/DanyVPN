@@ -10,7 +10,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 XUI_DB = "/etc/x-ui/x-ui.db"
 SUB_DIR = "/var/www/xray-sub"
 INDEX = os.path.join(BASE, "templates", "index.html")
-HITS_DB = os.getenv("HITS_DB", "/opt/danyvpn/data/danyvpn.db")
+HITS_DB = os.getenv("HITS_DB", "/opt/DanyVPN/data/danyvpn.db")
 
 app = Flask(__name__)
 

@@ -10,7 +10,7 @@ import time
 import urllib.request
 
 XUI_DB = "/etc/x-ui/x-ui.db"
-STATE_FILE = "/opt/danyvpn/data/monitor_state.json"
+STATE_FILE = "/opt/DanyVPN/data/monitor_state.json"
 SUB_FILE = "/var/www/xray-sub/sub.txt"
 SUB_MIN_ENTRIES = 3
 

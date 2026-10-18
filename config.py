@@ -16,7 +16,7 @@ def _int_list(raw):
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 ADMIN_IDS = _int_list(os.getenv("ADMIN_IDS", ""))
-DB_PATH = os.getenv("DB_PATH", "/opt/danyvpn/data/danyvpn.db")
+DB_PATH = os.getenv("DB_PATH", "/opt/DanyVPN/data/danyvpn.db")
 
 FREE_SUB_URL = os.getenv("FREE_SUB_URL", "").strip()
 SITE_URL = os.getenv("SITE_URL", "https://danyvpn.cloudpub.ru/").strip()

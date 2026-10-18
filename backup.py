@@ -4,14 +4,14 @@ import shutil
 import sqlite3
 import time
 
-DEST = "/opt/danyvpn/backups"
+DEST = "/opt/DanyVPN/backups"
 SQLITE_SOURCES = {
-    "danyvpn": "/opt/danyvpn/data/danyvpn.db",
+    "danyvpn": "/opt/DanyVPN/data/danyvpn.db",
     "xui": "/etc/x-ui/x-ui.db",
 }
 FILE_SOURCES = {
     "mtproxy-users": "/opt/mtprotoproxy/danyvpn_users.json",
-    "vlessenc": "/opt/danyvpn/vlessenc.json",
+    "vlessenc": "/opt/DanyVPN/vlessenc.json",
 }
 KEEP = 14
 
