@@ -1,0 +1,86 @@
+import os
+import secrets
+import sqlite3
+import subprocess
+import time
+import uuid
+
+XUI_DB = "/etc/x-ui/x-ui.db"
+PUBLIC_PORTS = (2053, 2088, 2091, 2093, 2094, 2089, 2090, 2092)
+
+
+def _token(n=16):
+    alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+    return "".join(secrets.choice(alphabet) for _ in range(n))
+
+
+def _email_for(tg_id):
+    return "tg%s" % tg_id
+
+
+def _find_client(con, tg_id):
+    row = con.execute(
+        "select id, sub_id, uuid, email from clients where tg_id=? or email=? limit 1",
+        (int(tg_id), _email_for(tg_id)),
+    ).fetchone()
+    return row
+
+
+def _sync_inbounds(con, client_id):
+    now = int(time.time() * 1000)
+    added = 0
+    for iid, port in con.execute(
+        "select id, port from inbounds where port in (%s)" % ",".join(str(p) for p in PUBLIC_PORTS)
+    ):
+        fo = "xtls-rprx-vision" if port == 2094 else ""
+        cur = con.execute(
+            "insert or ignore into client_inbounds (client_id, inbound_id, flow_override, created_at) values (?,?,?,?)",
+            (client_id, iid, fo, now),
+        )
+        added += cur.rowcount
+    return added
+
+
+def _insert_client(con, tg_id):
+    email = _email_for(tg_id)
+    sub_id = _token()
+    new_uuid = str(uuid.uuid4())
+    now = int(time.time() * 1000)
+    cur = con.execute(
+        """insert into clients (email, sub_id, uuid, password, auth, flow, security, limit_ip, total_gb, expiry_time, enable, tg_id, group_name, comment, reset, created_at, updated_at)
+           values (?,?,?,?,'','','auto',0,0,0,1,?,'','',0,?,?)""",
+        (email, sub_id, new_uuid, new_uuid, int(tg_id), now, now),
+    )
+    client_id = cur.lastrowid
+    _sync_inbounds(con, client_id)
+    return client_id, sub_id, new_uuid
+
+
+def _restart_xui():
+    try:
+        subprocess.run(["systemctl", "restart", "x-ui.service"],
+                       capture_output=True, timeout=30)
+    except Exception:
+        pass
+
+
+def ensure_sub_id(tg_id):
+    if not tg_id or int(tg_id) <= 0:
+        return "", False
+    con = sqlite3.connect(XUI_DB, timeout=10)
+    try:
+        con.row_factory = sqlite3.Row
+        row = _find_client(con, tg_id)
+        if row and row["sub_id"]:
+            return row["sub_id"], False
+        if row and not row["sub_id"]:
+            sub_id = _token()
+            con.execute("update clients set sub_id=? where id=?", (sub_id, row["id"]))
+            con.commit()
+            return sub_id, True
+        client_id, sub_id, _ = _insert_client(con, tg_id)
+        con.commit()
+        _restart_xui()
+        return sub_id, True
+    finally:
+        con.close()

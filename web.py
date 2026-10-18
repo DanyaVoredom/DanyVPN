@@ -1,0 +1,157 @@
+import base64
+import os
+import sqlite3
+
+from flask import Flask, Response, abort, request, send_file, send_from_directory
+
+import links
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+XUI_DB = "/etc/x-ui/x-ui.db"
+SUB_DIR = "/var/www/xray-sub"
+INDEX = os.path.join(BASE, "templates", "index.html")
+HITS_DB = os.getenv("HITS_DB", "/opt/danyvpn/data/danyvpn.db")
+
+app = Flask(__name__)
+
+
+def _conn():
+    con = sqlite3.connect("file:%s?mode=ro" % XUI_DB, uri=True)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def _client_by_sub_id(con, sub_id):
+    return con.execute("select uuid, flow from clients where sub_id=? limit 1", (sub_id,)).fetchone()
+
+
+def _client_ip():
+    fwd = request.headers.get("X-Forwarded-For")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return request.remote_addr or ""
+
+
+def _record_hit(sub_id):
+    try:
+        con = sqlite3.connect(HITS_DB, timeout=5)
+        con.execute(
+            "insert into sub_hits (sub_id, user_agent, ip, created_at) values (?,?,?,strftime('%s','now'))",
+            (sub_id, (request.headers.get("User-Agent") or "")[:200], _client_ip()[:64]),
+        )
+        con.commit()
+        con.close()
+    except Exception:
+        pass
+
+
+def _traffic_for_sub(con, sub_id):
+    row = con.execute(
+        "select c.email, c.total_gb, c.expiry_time from clients c where c.sub_id=? limit 1",
+        (sub_id,),
+    ).fetchone()
+    if not row:
+        return 0, 0, 0, 0
+    email = row["email"]
+    up = down = 0
+    for t in con.execute("select up, down from client_traffics where email=?", (email,)):
+        up += int(t["up"] or 0)
+        down += int(t["down"] or 0)
+    total = int(row["total_gb"] or 0)
+    if total:
+        total = total * 1024 ** 3
+    expire = int(row["expiry_time"] or 0)
+    if expire:
+        expire = expire // 1000
+    return up, down, total, expire
+
+
+def _plain(body, sub_id=None):
+    resp = Response(body, mimetype="text/plain")
+    resp.headers["Profile-Update-Interval"] = "6"
+    up = down = total = expire = 0
+    if sub_id:
+        con = _conn()
+        try:
+            up, down, total, expire = _traffic_for_sub(con, sub_id)
+        finally:
+            con.close()
+    resp.headers["Subscription-Userinfo"] = (
+        "upload=%d; download=%d; total=%d; expire=%d" % (up, down, total, expire)
+    )
+    return resp
+
+
+def _b64(text, sub_id=None):
+    return _plain(base64.b64encode(text.encode("utf-8")).decode("ascii"), sub_id=sub_id)
+
+
+@app.route("/")
+def index():
+    return send_file(INDEX)
+
+
+@app.route("/healthz")
+def healthz():
+    return Response("ok", mimetype="text/plain")
+
+
+@app.route("/sub")
+@app.route("/sub.txt")
+def sub():
+    return _b64("\n".join(links.expired_lines()) + "\n")
+
+
+@app.route("/game")
+@app.route("/game.txt")
+def game():
+    return _b64("\n".join(links.expired_lines()) + "\n")
+
+
+@app.route("/s/<sub_id>")
+@app.route("/s/<sub_id>/sub")
+def personal(sub_id):
+    con = _conn()
+    try:
+        row = _client_by_sub_id(con, sub_id)
+        if not row:
+            abort(404)
+        enc = links.load_enc()
+        inbounds = links.read_inbounds(con)
+        allow = links.ports_for_sub_id(con, sub_id)
+    finally:
+        con.close()
+    _record_hit(sub_id)
+    body = links.order(links.build_links(inbounds, enc, row["uuid"], flow=row["flow"] or "", allow=allow))
+    return _b64("\n".join(body) + "\n", sub_id=sub_id)
+
+
+@app.route("/s/<sub_id>/game")
+def personal_game(sub_id):
+    con = _conn()
+    try:
+        row = _client_by_sub_id(con, sub_id)
+        if not row:
+            abort(404)
+        enc = links.load_enc()
+        inbounds = links.read_inbounds(con)
+        allow = links.ports_for_sub_id(con, sub_id)
+    finally:
+        con.close()
+    _record_hit(sub_id)
+    body = links.order(links.build_links(inbounds, enc, row["uuid"], flow=row["flow"] or "", allow=allow), game=True)
+    return _b64("\n".join(body) + "\n", sub_id=sub_id)
+
+
+@app.route("/<path:name>")
+def static_files(name):
+    if name not in {"sub.png", "mtg.png"}:
+        return Response("not found", status=404, mimetype="text/plain")
+    full = os.path.join(SUB_DIR, name)
+    if not os.path.exists(full):
+        return Response("not found", status=404, mimetype="text/plain")
+    return send_from_directory(SUB_DIR, name)
+
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=2087)

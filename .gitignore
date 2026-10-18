@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.bak
+*.bak-*
+.venv/
+venv/
+.env
+.reality.json
+bot.log
+data/
+*.session
+*.db
+caddy/
+backups/

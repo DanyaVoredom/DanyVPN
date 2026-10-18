@@ -1,0 +1,258 @@
+import base64
+import json
+import os
+import urllib.parse
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+XUI_DB = "/etc/x-ui/x-ui.db"
+SINGBOX = "/etc/sing-box/config.json"
+ENC_FILE = os.path.join(BASE_DIR, "vlessenc.json")
+SERVER_HOST = "37.114.46.113"
+
+LABELS = {
+    2053: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 1",
+    2088: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 2",
+    2091: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 3",
+    2089: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 5",
+    2090: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 6",
+    2092: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 7",
+    2094: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 4",
+    2093: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439",
+    2098: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 2",
+    2097: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 3 (hy2)",
+    2095: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 4 (tuic)",
+}
+MAIN_ORDER = [2053, 2088, 2091, 2094, 2089, 2090, 2092, 2093, 2098, 2097, 2095]
+GAME_ORDER = [2093, 2098, 2097, 2095]
+
+
+def load_enc():
+    if os.path.exists(ENC_FILE):
+        try:
+            with open(ENC_FILE) as f:
+                return json.load(f)
+        except Exception:
+            return {}
+    return {}
+
+
+def read_inbounds(conn):
+    out = {}
+    for r in conn.execute("select id,port,protocol,remark,stream_settings,settings from inbounds"):
+        try:
+            stream = json.loads(r["stream_settings"] or "{}")
+        except Exception:
+            stream = {}
+        try:
+            settings = json.loads(r["settings"] or "{}")
+        except Exception:
+            settings = {}
+        out[r["port"]] = {
+            "id": r["id"],
+            "port": r["port"],
+            "protocol": r["protocol"],
+            "remark": r["remark"],
+            "stream": stream,
+            "settings": settings,
+        }
+    return out
+
+
+def _vmess(port, uuid, stream):
+    ws = stream.get("wsSettings") or {}
+    payload = {
+        "v": "2", "ps": LABELS.get(port, "port %d" % port),
+        "add": SERVER_HOST, "port": str(port), "id": uuid, "aid": "0",
+        "scy": "auto", "net": stream.get("network") or "tcp", "type": "none",
+        "host": ws.get("host") or "", "path": ws.get("path") or "/", "tls": "", "sni": "",
+    }
+    return "vmess://" + base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
+
+
+
+
+def _vless_xhttp_tls443(uuid, stream, tls_name, port=443):
+    xs = stream.get("xhttpSettings") or {}
+    params = {"encryption": "none", "type": "xhttp", "path": xs.get("path") or "/",
+              "host": tls_name, "security": "tls", "sni": tls_name}
+    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+    label = urllib.parse.quote(LABELS.get(2090, "port 2090"))
+    return "vless://%s@%s:%d?%s#%s" % (uuid, SERVER_HOST, port, q, label)
+
+
+def _trojan_ws_tls443(pwd, stream, tls_name, port=443):
+    ws = stream.get("wsSettings") or {}
+    params = {"type": "ws", "path": ws.get("path") or "/", "host": tls_name,
+              "security": "tls", "sni": tls_name}
+    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+    label = urllib.parse.quote(LABELS.get(2092, "port 2092"))
+    return "trojan://%s@%s:%d?%s#%s" % (pwd, SERVER_HOST, port, q, label)
+
+def _vless_ws_tls443(uuid, stream, tls_name, port=443):
+    ws = stream.get("wsSettings") or {}
+    params = {"encryption": "none", "type": "ws", "path": ws.get("path") or "/",
+              "host": tls_name, "security": "tls", "sni": tls_name}
+    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+    label = urllib.parse.quote(LABELS.get(2089, "port 2089"))
+    return "vless://%s@%s:%d?%s#%s" % (uuid, SERVER_HOST, port, q, label)
+
+def _vless_ws(port, uuid, stream, enc, tls_name=None):
+    ws = stream.get("wsSettings") or {}
+    params = {"encryption": enc, "type": "ws", "path": ws.get("path") or "/", "host": ws.get("host") or ""}
+    if tls_name:
+        params["security"] = "tls"
+        params["sni"] = tls_name
+        params["host"] = tls_name
+    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+    label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
+    return "vless://%s@%s:%d?%s#%s" % (uuid, SERVER_HOST, port, q, label)
+
+
+def _vless_xhttp(port, uuid, stream, enc, tls_name=None, alpn=None):
+    xs = stream.get("xhttpSettings") or {}
+    params = {"encryption": enc, "type": "xhttp", "path": xs.get("path") or "/"}
+    if tls_name:
+        params["host"] = tls_name
+        params["security"] = "tls"
+        params["sni"] = tls_name
+        if alpn:
+            params["alpn"] = alpn
+        params["mode"] = "auto"
+    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+    label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
+    return "vless://%s@%s:%d?%s#%s" % (uuid, SERVER_HOST, port, q, label)
+
+
+def _vless_reality(port, uuid, stream, flow=""):
+    rs = stream.get("realitySettings") or {}
+    names = rs.get("serverNames") or []
+    ids = rs.get("shortIds") or []
+    params = {
+        "encryption": "none", "security": "reality", "sni": names[0] if names else "",
+        "fp": "chrome", "pbk": rs.get("publicKey") or "", "sid": ids[0] if ids else "",
+        "type": "tcp", "headerType": "none",
+    }
+    if flow:
+        params["flow"] = flow
+    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+    label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
+    return "vless://%s@%s:%d?%s#%s" % (uuid, SERVER_HOST, port, q, label)
+
+
+def _hysteria2(port):
+    try:
+        cfg = json.load(open(SINGBOX))
+    except Exception:
+        return None
+    for inb in cfg.get("inbounds") or []:
+        if inb.get("listen_port") != port or inb.get("type") != "hysteria2":
+            continue
+        users = inb.get("users") or []
+        if not users:
+            return None
+        pwd = users[0].get("password") or ""
+        obfs = inb.get("obfs") or {}
+        tls = inb.get("tls") or {}
+        params = {}
+        if obfs.get("type"):
+            params["obfs"] = obfs["type"]
+        if obfs.get("password"):
+            params["obfs-password"] = obfs["password"]
+        if tls.get("server_name"):
+            params["sni"] = tls["server_name"]
+        q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+        label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
+        return "hysteria2://%s@%s:%d/?%s#%s" % (pwd, SERVER_HOST, port, q, label)
+    return None
+
+
+
+def _tuic(port):
+    try:
+        cfg = json.load(open(SINGBOX))
+    except Exception:
+        return None
+    for inb in cfg.get("inbounds") or []:
+        if inb.get("listen_port") != port or inb.get("type") != "tuic":
+            continue
+        users = inb.get("users") or []
+        if not users:
+            return None
+        u = users[0]
+        tls = inb.get("tls") or {}
+        params = {"congestion_control": inb.get("congestion_control") or "bbr",
+                  "alpn": ",".join(tls.get("alpn") or ["h3"]),
+                  "sni": tls.get("server_name") or ""}
+        q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+        label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
+        return "tuic://%s:%s@%s:%d?%s#%s" % (u.get("uuid"), u.get("password"), SERVER_HOST, port, q, label)
+    return None
+
+def build_links(inbounds, enc, uuid, flow="", allow=None):
+    links = {}
+    if 2053 in inbounds and uuid and (allow is None or 2053 in allow):
+        links[2053] = _vmess(2053, uuid, inbounds[2053]["stream"])
+    if 2088 in inbounds and uuid and enc.get("2088") and (allow is None or 2088 in allow):
+        links[2088] = _vless_ws(2088, uuid, inbounds[2088]["stream"], enc["2088"]["enc"])
+    if 2091 in inbounds and uuid and enc.get("2091") and (allow is None or 2091 in allow):
+        links[2091] = _vless_xhttp(2091, uuid, inbounds[2091]["stream"], enc["2091"]["enc"])
+    if 2090 in inbounds and uuid and (allow is None or 2090 in allow):
+        ts_name = "game.37.114.46.113.sslip.io"
+        links[2090] = _vless_xhttp_tls443(uuid, inbounds[2090]["stream"], ts_name)
+    if 2092 in inbounds and uuid and (allow is None or 2092 in allow):
+        ts_name = "game.37.114.46.113.sslip.io"
+        links[2092] = _trojan_ws_tls443(uuid, inbounds[2092]["stream"], ts_name)
+    if 2089 in inbounds and uuid and (allow is None or 2089 in allow):
+        ts_name = "game.37.114.46.113.sslip.io"
+        links[2089] = _vless_ws_tls443(uuid, inbounds[2089]["stream"], ts_name)
+    if 2094 in inbounds and uuid and (allow is None or 2094 in allow):
+        links[2094] = _vless_reality(2094, uuid, inbounds[2094]["stream"], flow=flow or "xtls-rprx-vision")
+    if 2093 in inbounds and uuid and (allow is None or 2093 in allow):
+        ts = inbounds[2093]["stream"].get("tlsSettings") or {}
+        alpn = ts.get("alpn") or []
+        links[2093] = _vless_xhttp(2093, uuid, inbounds[2093]["stream"], "none",
+                                   tls_name=ts.get("serverName") or "", alpn=alpn[0] if alpn else None)
+    if links:
+        for hp in (2098, 2097):
+            h = _hysteria2(hp)
+            if h:
+                links[hp] = h
+        t = _tuic(2095)
+        if t:
+            links[2095] = t
+    return links
+
+
+def order(links, game=False):
+    seq = GAME_ORDER if game else MAIN_ORDER
+    return [links[p] for p in seq if p in links]
+
+def ports_for_sub_id(con, sub_id):
+    ports = set()
+    row = con.execute("select id, uuid from clients where sub_id=? limit 1", (sub_id,)).fetchone()
+    if not row:
+        return ports
+    cid = row["id"] if hasattr(row, "keys") else row[0]
+    for r in con.execute(
+        "select i.port from client_inbounds ci join inbounds i on i.id = ci.inbound_id where ci.client_id=?",
+        (cid,),
+    ):
+        ports.add(r["port"] if hasattr(r, "keys") else r[0])
+    return ports
+
+EXPIRED_PARTS = [
+    "Эта подписка устарела,",
+    "получите новую",
+    "в @DanyVPNsellerBot",
+]
+EXPIRED_UUID = "00000000-0000-0000-0000-000000000000"
+
+
+def expired_lines():
+    params = {"encryption": "none", "type": "tcp", "headerType": "none"}
+    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+    out = []
+    for i, part in enumerate(EXPIRED_PARTS, 1):
+        frag = urllib.parse.quote(part)
+        out.append("vless://%s@127.0.0.1:%d?%s#%s" % (EXPIRED_UUID, i, q, frag))
+    return out

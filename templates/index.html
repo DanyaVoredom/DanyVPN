@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DanyVPN</title>
+<style>
+  *,
+  *::before,
+  *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "SF Mono", "Fira Code", "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    --accent: #6366f1;
+    --accent-strong: #818cf8;
+    --accent-soft: rgba(99, 102, 241, 0.14);
+    --accent-2: #22d3ee;
+    --grad: linear-gradient(120deg, #6c7bff 0%, #22d3ee 100%);
+    --bg-body: #0b0d12;
+    --bg-elevated: #161b26;
+    --bg-surface: #0d1119;
+    --bg-surface-2: #121726;
+    --text: #e7e9ee;
+    --text-soft: #a7adbb;
+    --text-muted: #7d8494;
+    --text-faint: #5b6270;
+    --heading: #f4f6fa;
+    --link: #a5aaf5;
+    --link-hover: #c7cbfb;
+    --border: #1e2430;
+    --border-strong: #2a3141;
+    --green: #34d399;
+    --thead-bg: #141a24;
+  }
+
+  html { scroll-behavior: smooth; font-size: 15px; }
+
+  body {
+    font-family: var(--font-body);
+    background: var(--bg-body);
+    color: var(--text);
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body::before {
+    content: "";
+    position: fixed; inset: 0; z-index: -3; pointer-events: none;
+    background:
+      radial-gradient(900px 520px at 85% -10%, var(--accent-soft), transparent 60%),
+      radial-gradient(760px 480px at -10% 105%, rgba(34, 211, 238, 0.10), transparent 60%);
+  }
+
+  body::after {
+    content: "";
+    position: fixed; inset: 0; z-index: -2; pointer-events: none;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 48px 48px;
+    opacity: 0.16;
+    mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, #000 0%, transparent 75%);
+    -webkit-mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, #000 0%, transparent 75%);
+  }
+
+  @keyframes click-bounce {
+    0% { transform: scale(1); }
+    40% { transform: scale(0.97); }
+    100% { transform: scale(1); }
+  }
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(52,211,153,0.55); }
+    70% { box-shadow: 0 0 0 9px rgba(52,211,153,0); }
+    100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); }
+  }
+
+  ::selection { background: var(--accent-soft); color: var(--heading); }
+
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 5px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text-faint); }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  a {
+    color: var(--link);
+    text-decoration: none;
+    border-bottom: 1px solid transparent;
+    transition: border-color 0.2s, color 0.2s;
+  }
+  a:hover { border-bottom-color: var(--link-hover); color: var(--link-hover); }
+
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .wrap { max-width: 940px; margin: 0 auto; padding: 0 1.4rem 6rem; }
+
+  .hero { padding: 5rem 0 2.4rem; animation: fade-up 0.5s ease both; }
+  .hero-badge {
+    display: inline-flex; align-items: center; gap: 0.55rem;
+    padding: 0.4rem 0.9rem; border-radius: 999px;
+    border: 1px solid var(--border-strong); background: rgba(108,123,255,0.08);
+    font-family: var(--font-mono); font-size: 0.74rem; color: var(--text-muted);
+    letter-spacing: 0.04em; margin-bottom: 1.5rem;
+  }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--green);
+    animation: pulse 2s infinite;
+  }
+  h1 {
+    font-size: clamp(2rem, 4.4vw, 3.1rem);
+    line-height: 1.14; letter-spacing: -0.02em;
+    color: var(--heading); margin-bottom: 1rem; font-weight: 800;
+  }
+  .grad-text {
+    background: var(--grad);
+    -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent; color: transparent;
+  }
+  .lead { color: var(--text-soft); font-size: 1.08rem; max-width: 40rem; }
+
+  .cta { display: flex; gap: 0.8rem; flex-wrap: wrap; margin-top: 1.8rem; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 0.7rem 1.3rem; border-radius: 12px;
+    font-weight: 700; font-size: 0.95rem; border: 1px solid transparent;
+    cursor: pointer; transition: transform 0.18s ease, box-shadow 0.25s ease, background 0.25s, color 0.25s, border-color 0.25s;
+  }
+  .btn:hover { transform: translateY(-2px); }
+  .btn:active { animation: click-bounce 0.25s ease; }
+  .btn-primary { background: var(--grad); color: #fff; box-shadow: 0 10px 30px -12px rgba(108,123,255,0.7); }
+  .btn-primary:hover { border-bottom: none; color: #fff; box-shadow: 0 16px 40px -12px rgba(108,123,255,0.85); }
+  .btn-ghost { background: rgba(255,255,255,0.04); color: var(--text); border-color: var(--border-strong); }
+  .btn-ghost:hover { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.28); border-bottom-color: rgba(255,255,255,0.28); }
+
+  h2 {
+    font-size: 1.3rem; font-weight: 700; letter-spacing: -0.02em;
+    color: var(--heading); margin: 3.2rem 0 1rem;
+    padding-bottom: 0.4rem; border-bottom: 1px solid var(--border);
+  }
+
+  .card {
+    background: var(--bg-surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 1.5rem 1.6rem; position: relative; overflow: hidden;
+    transition: transform 0.25s ease, border-color 0.25s ease, background 0.25s ease;
+  }
+  .card::before {
+    content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: var(--grad); opacity: 0; transition: opacity 0.25s ease;
+  }
+  .card:hover { transform: translateY(-3px); border-color: var(--border-strong); background: var(--bg-surface-2); }
+  .card:hover::before { opacity: 1; }
+  .card p { color: var(--text-muted); margin: 0.4rem 0; }
+  .card p:first-child { margin-top: 0; }
+  .card p:last-child { margin-bottom: 0; }
+
+  .grid { display: grid; gap: 1rem; grid-template-columns: 1fr 1fr; }
+  .grid-3 { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); }
+
+  .step { display: flex; gap: 1rem; align-items: flex-start; }
+  .step-num {
+    flex-shrink: 0; width: 34px; height: 34px; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-mono); font-weight: 700; font-size: 0.9rem;
+    background: rgba(108,123,255,0.12); border: 1px solid rgba(108,123,255,0.25); color: var(--accent-strong);
+  }
+  .step h3 { font-size: 1rem; font-weight: 700; color: var(--heading); margin-bottom: 0.2rem; }
+  .step p { color: var(--text-muted); font-size: 0.92rem; }
+
+  table {
+    width: 100%; border-collapse: collapse; margin: 0.4rem 0 0;
+    font-size: 0.88rem; border-radius: 12px; overflow: hidden;
+  }
+  thead { background: var(--thead-bg); }
+  th {
+    text-align: left; font-weight: 600; padding: 0.6rem 0.9rem;
+    border-bottom: 2px solid var(--border-strong); color: var(--text-muted);
+    font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em;
+  }
+  td { padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--border); color: var(--text-soft); vertical-align: top; }
+  td:first-child { color: var(--text); white-space: nowrap; }
+  tbody tr { transition: background-color 0.15s; }
+  tbody tr:hover td { background: rgba(255,255,255,0.03); }
+  tr:last-child td { border-bottom: none; }
+
+  .tag { color: var(--text-faint); font-size: 0.82rem; margin-top: 0.7rem; }
+
+  .mono {
+    font-family: var(--font-mono); font-size: 0.86em;
+    background: rgba(108,123,255,0.14); color: #c9d1ff;
+    padding: 0.12rem 0.4rem; border-radius: 6px; white-space: nowrap;
+  }
+
+  footer {
+    margin-top: 4rem; padding-top: 1.4rem; border-top: 1px solid var(--border);
+    color: var(--text-faint); font-size: 0.82rem; text-align: center;
+    animation: fade-up 0.5s ease 0.2s both;
+  }
+
+  @media (max-width: 720px) {
+    .grid, .grid-3 { grid-template-columns: 1fr; }
+    .hero { padding: 3.4rem 0 1.8rem; }
+    h2 { margin-top: 2.4rem; }
+    .cta .btn { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <section class="hero">
+    <span class="hero-badge"><span class="dot"></span>сервис работает</span>
+    <h1><span class="grad-text">DanyVPN</span></h1>
+    <p class="lead">Быстрый, безлимитный и открытый VPN. Никаких ограничений по скорости и трафику.</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="https://t.me/DanyVPNsellerBot">Получить VPN в Telegram</a>
+      <a class="btn btn-ghost" href="#apps">Приложения</a>
+    </div>
+  </section>
+
+  <h2>Подписка</h2>
+  <div class="card">
+    <p>Персональная подписка со всеми серверами выдаётся ботом.</p>
+    <p>Открой бота <a href="https://t.me/DanyVPNsellerBot">@DanyVPNsellerBot</a>, нажми Start и выбери Получить VPN. Бот пришлёт личную ссылку подписки и QR.</p>
+  </div>
+
+  <h2>Как подключиться</h2>
+  <div class="grid-3">
+    <div class="card step">
+      <div class="step-num">1</div>
+      <div>
+        <h3>Приложение</h3>
+        <p>Установи клиент под свою систему из списка ниже.</p>
+      </div>
+    </div>
+    <div class="card step">
+      <div class="step-num">2</div>
+      <div>
+        <h3>Подписка</h3>
+        <p>Получи личную ссылку подписки у бота и добавь её в приложение.</p>
+      </div>
+    </div>
+    <div class="card step">
+      <div class="step-num">3</div>
+      <div>
+        <h3>Подключение</h3>
+        <p>Обнови подписку и выбери сервер.</p>
+      </div>
+    </div>
+  </div>
+
+  <h2 id="apps">Приложения</h2>
+  <div class="card">
+    <table>
+      <thead>
+        <tr><th>Система</th><th>Приложение</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>iPhone, iPad</td><td>Happ, Streisand, FoXray, Shadowrocket, Karing</td></tr>
+        <tr><td>Android</td><td>Happ, Hiddify, v2rayNG, NekoBox, Incy, Karing</td></tr>
+        <tr><td>Windows</td><td>Happ, v2rayN, Nekoray, Hiddify, Incy, Karing</td></tr>
+        <tr><td>macOS</td><td>Happ, Nekoray, Hiddify, Incy, FoXray, Karing</td></tr>
+        <tr><td>Linux</td><td>Happ, Nekoray, Hiddify, v2rayA, Incy, Karing</td></tr>
+        <tr><td>Android TV</td><td>Happ, v2rayNG</td></tr>
+      </tbody>
+    </table>
+    <p class="tag">Happ есть на всех платформах и поддерживает все серверы из подписки, включая Игровой.</p>
+  </div>
+
+  <h2>Прокси для Telegram</h2>
+  <div class="card">
+    <p>Персональная ссылка на прокси выдаётся ботом. Открой бота <a href="https://t.me/DanyVPNsellerBot">@DanyVPNsellerBot</a>, нажми Start и выбери Получить VPN. Ссылка на прокси придёт вместе с подпиской.</p>
+  </div>
+
+  <h2>Поддержка</h2>
+  <div class="grid">
+    <div class="card">
+      <h3>Помощь</h3>
+      <p>Вопросы и помощь в телеграм-боте <a href="https://t.me/DanyVPNsellerBot">@DanyVPNsellerBot</a>, раздел Поддержка.</p>
+    </div>
+    <div class="card">
+      <h3>Поддержать проект</h3>
+      <p>Донат любой суммы там же, раздел Поддержать проект. Звёздами или криптой.</p>
+    </div>
+  </div>
+
+  <footer>
+    <p>DanyVPN. Сервис предоставляется как есть, без гарантий. Не используй для незаконных действий.</p>
+  </footer>
+
+</div>
+</body>
+</html>
