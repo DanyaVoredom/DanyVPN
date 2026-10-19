@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 import links
+import subs
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 XUI_DB = "/etc/x-ui/x-ui.db"
@@ -74,12 +75,14 @@ def main():
         con.close()
 
     _sync_enc(inbounds, enc)
+    added = subs.sync_all_inbounds()
 
     expired = links.expired_lines()
     _write(SUB_TXT, "\n".join(expired) + "\n")
     _write(SUB_B64, base64.b64encode(("\n".join(expired) + "\n").encode("utf-8")).decode("ascii"))
     _write(GAME_TXT, "\n".join(expired) + "\n")
     _write(GAME_B64, base64.b64encode(("\n".join(expired) + "\n").encode("utf-8")).decode("ascii"))
+    print("client_inbounds synced: %d" % added)
     print("public sub -> expired stub")
     return 0
 

@@ -18,11 +18,12 @@ LABELS = {
     2092: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 7",
     2094: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 4",
     2093: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439",
+    53065: "\u0421\u0435\u0440\u0432\u0435\u0440 8",
     2098: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 2",
     2097: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 3 (hy2)",
     2095: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 4 (tuic)",
 }
-MAIN_ORDER = [2053, 2088, 2091, 2094, 2089, 2090, 2092, 2093, 2098, 2097, 2095]
+MAIN_ORDER = [2053, 2088, 2091, 2094, 2089, 2090, 2092, 2093, 53065, 2098, 2097, 2095]
 GAME_ORDER = [2093, 2098, 2097, 2095]
 
 
@@ -123,6 +124,13 @@ def _vless_xhttp(port, uuid, stream, enc, tls_name=None, alpn=None):
     return "vless://%s@%s:%d?%s#%s" % (uuid, SERVER_HOST, port, q, label)
 
 
+def _vless_tcp(port, uuid):
+    params = {"encryption": "none", "security": "none", "type": "tcp", "headerType": "none"}
+    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+    label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
+    return "vless://%s@%s:%d?%s#%s" % (uuid, SERVER_HOST, port, q, label)
+
+
 def _vless_reality(port, uuid, stream, flow=""):
     rs = stream.get("realitySettings") or {}
     names = rs.get("serverNames") or []
@@ -212,6 +220,8 @@ def build_links(inbounds, enc, uuid, flow="", allow=None):
         alpn = ts.get("alpn") or []
         links[2093] = _vless_xhttp(2093, uuid, inbounds[2093]["stream"], "none",
                                    tls_name=ts.get("serverName") or "", alpn=alpn[0] if alpn else None)
+    if 53065 in inbounds and uuid and (allow is None or 53065 in allow):
+        links[53065] = _vless_tcp(53065, uuid)
     if links:
         for hp in (2098, 2097):
             h = _hysteria2(hp)

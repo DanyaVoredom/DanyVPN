@@ -12,3 +12,4 @@ data/
 *.db
 caddy/
 backups/
+bot.log.1

@@ -1,4 +1,3 @@
-import os
 import secrets
 import sqlite3
 import subprocess
@@ -26,12 +25,18 @@ def _find_client(con, tg_id):
     return row
 
 
-def _sync_inbounds(con, client_id):
+def _public_inbounds(con):
+    return list(con.execute(
+        "select id, port from inbounds where port in (%s)" % ",".join(str(p) for p in PUBLIC_PORTS)
+    ))
+
+
+def _sync_inbounds(con, client_id, inbounds=None):
     now = int(time.time() * 1000)
     added = 0
-    for iid, port in con.execute(
-        "select id, port from inbounds where port in (%s)" % ",".join(str(p) for p in PUBLIC_PORTS)
-    ):
+    if inbounds is None:
+        inbounds = _public_inbounds(con)
+    for iid, port in inbounds:
         fo = "xtls-rprx-vision" if port == 2094 else ""
         cur = con.execute(
             "insert or ignore into client_inbounds (client_id, inbound_id, flow_override, created_at) values (?,?,?,?)",
@@ -39,6 +44,19 @@ def _sync_inbounds(con, client_id):
         )
         added += cur.rowcount
     return added
+
+
+def sync_all_inbounds():
+    con = sqlite3.connect(XUI_DB, timeout=10)
+    try:
+        inbounds = _public_inbounds(con)
+        added = 0
+        for row in con.execute("select id from clients"):
+            added += _sync_inbounds(con, row[0], inbounds)
+        con.commit()
+        return added
+    finally:
+        con.close()
 
 
 def _insert_client(con, tg_id):
