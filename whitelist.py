@@ -17,6 +17,7 @@ SOURCE_URL = (
 XRAY = "/usr/local/x-ui/bin/xray-linux-amd64"
 PROBE_URL = "https://api.ipify.org"
 LIMIT = 10
+MIN_LIVE = 5
 TTL = 3600
 TIMEOUT = 20
 
@@ -134,14 +135,17 @@ def probe(link, port):
         stderr=subprocess.DEVNULL,
     )
     try:
-        time.sleep(1.5)
-        r = subprocess.run(
-            ["curl", "-s", "-m", "10", "-x", "socks5h://127.0.0.1:%d" % port,
-             "-o", "/dev/null", "-w", "%{http_code}", PROBE_URL],
-            capture_output=True,
-            text=True,
-        )
-        return r.stdout.strip() == "200"
+        for attempt in range(2):
+            time.sleep(2.0 if attempt == 0 else 1.0)
+            r = subprocess.run(
+                ["curl", "-s", "-m", "12", "-x", "socks5h://127.0.0.1:%d" % port,
+                 "-o", "/dev/null", "-w", "%{http_code}", PROBE_URL],
+                capture_output=True,
+                text=True,
+            )
+            if r.stdout.strip() == "200":
+                return True
+        return False
     except Exception:
         return False
     finally:
@@ -159,7 +163,7 @@ def build(text):
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
         marks = list(ex.map(lambda p: probe(p[1][0], 26000 + p[0]), enumerate(rows)))
     live = [r for r, ok in zip(rows, marks) if ok]
-    picked = live if live else rows
+    picked = live if len(live) >= MIN_LIVE else rows
     out = []
     for base, host, frag in picked[:LIMIT]:
         out.append("%s#%s" % (base, urllib.parse.quote(_label(len(out) + 1, frag, host))))
