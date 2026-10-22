@@ -5,6 +5,7 @@ import sqlite3
 from flask import Flask, Response, abort, request, send_file, send_from_directory
 
 import links
+import whitelist
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 XUI_DB = "/etc/x-ui/x-ui.db"
@@ -96,18 +97,6 @@ def healthz():
     return Response("ok", mimetype="text/plain")
 
 
-@app.route("/sub")
-@app.route("/sub.txt")
-def sub():
-    return _b64("\n".join(links.expired_lines()) + "\n")
-
-
-@app.route("/game")
-@app.route("/game.txt")
-def game():
-    return _b64("\n".join(links.expired_lines()) + "\n")
-
-
 @app.route("/s/<sub_id>")
 @app.route("/s/<sub_id>/sub")
 def personal(sub_id):
@@ -123,23 +112,7 @@ def personal(sub_id):
         con.close()
     _record_hit(sub_id)
     body = links.order(links.build_links(inbounds, enc, row["uuid"], flow=row["flow"] or "", allow=allow))
-    return _b64("\n".join(body) + "\n", sub_id=sub_id)
-
-
-@app.route("/s/<sub_id>/game")
-def personal_game(sub_id):
-    con = _conn()
-    try:
-        row = _client_by_sub_id(con, sub_id)
-        if not row:
-            abort(404)
-        enc = links.load_enc()
-        inbounds = links.read_inbounds(con)
-        allow = links.ports_for_sub_id(con, sub_id)
-    finally:
-        con.close()
-    _record_hit(sub_id)
-    body = links.order(links.build_links(inbounds, enc, row["uuid"], flow=row["flow"] or "", allow=allow), game=True)
+    body += whitelist.get_links()
     return _b64("\n".join(body) + "\n", sub_id=sub_id)
 
 
