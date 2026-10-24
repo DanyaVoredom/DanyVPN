@@ -26,7 +26,6 @@ SERVICES = {
     "ssh": "SSH",
     "fail2ban": "fail2ban",
     "tor@default": "Tor",
-    "unbound": "DNS",
 }
 
 CONTAINERS = {
@@ -52,8 +51,6 @@ TCP_PORTS = {
     443: "TLS вход",
     2087: "подписка http",
     8443: "MTProto",
-    853: "DNS DoT",
-    9443: "DNS DoH",
 }
 
 UDP_PORTS = {
@@ -121,47 +118,6 @@ def _udp_ok(port):
     return (":%d " % port) in out or (":%d\t" % port) in out
 
 
-DNS_DOT_SERVER = "dns.37.114.46.113.sslip.io"
-
-
-def _dot_ok():
-    try:
-        query = struct.pack(">HHHHHH", 0x2222, 0x0100, 1, 0, 0, 0)
-        labels = b"".join(bytes([len(p)]) + p.encode() for p in "example.com".split(".")) + b"\x00"
-        query += labels + struct.pack(">HH", 1, 1)
-        ctx = ssl.create_default_context()
-        with socket.create_connection(("127.0.0.1", 853), timeout=6) as raw:
-            with ctx.wrap_socket(raw, server_hostname=DNS_DOT_SERVER) as s:
-                s.sendall(struct.pack(">H", len(query)) + query)
-                head = s.recv(2)
-                if len(head) < 2:
-                    return False
-                length = struct.unpack(">H", head)[0]
-                data = b""
-                while len(data) < length:
-                    chunk = s.recv(length - len(data))
-                    if not chunk:
-                        break
-                    data += chunk
-                return len(data) >= 12 and struct.unpack(">H", data[6:8])[0] > 0
-    except Exception:
-        return False
-
-
-def _dns_ok():
-    try:
-        query = struct.pack(">HHHHHH", 0x3333, 0x0100, 1, 0, 0, 0)
-        labels = b"".join(bytes([len(p)]) + p.encode() for p in "example.com".split(".")) + b"\x00"
-        query += labels + struct.pack(">HH", 1, 1)
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.settimeout(6)
-            s.sendto(query, ("127.0.0.1", 53))
-            data, _ = s.recvfrom(4096)
-        return len(data) >= 12 and struct.unpack(">H", data[6:8])[0] > 0
-    except Exception:
-        return False
-
-
 def _http_ok(url):
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "danyvpn-monitor"})
@@ -225,16 +181,6 @@ def gather():
         state["udp:%d" % port] = ok
         if not ok:
             problems.append("udp %d (%s)" % (port, label))
-
-    dot_ok = _dot_ok()
-    state["dns:dot"] = dot_ok
-    if not dot_ok:
-        problems.append("DNS: DoT не отвечает")
-
-    dns_ok = _dns_ok()
-    state["dns:plain"] = dns_ok
-    if not dns_ok:
-        problems.append("DNS: обычный резолвер не отвечает")
 
     for label, url in HTTP_CHECKS.items():
         ok = _http_ok(url)
