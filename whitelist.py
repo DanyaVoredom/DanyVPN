@@ -4,12 +4,14 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.parse
 import urllib.request
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CACHE_FILE = os.path.join(BASE_DIR, "data", "whitelist.txt")
+LOCK_FILE = CACHE_FILE + ".lock"
 SOURCE_URL = (
     "https://bitbucket.org/igareck/vpn-configs-for-russia/raw/main/"
     "Vless-Reality-White-Lists-Rus-Mobile.txt"
@@ -17,9 +19,11 @@ SOURCE_URL = (
 XRAY = "/usr/local/x-ui/bin/xray-linux-amd64"
 PROBE_URL = "https://api.ipify.org"
 LIMIT = 10
-MIN_LIVE = 5
 TTL = 3600
-TIMEOUT = 20
+FETCH_TIMEOUT = 8
+PROBE_TIMEOUT = 6
+MAX_CANDIDATES = 40
+BUILD_DEADLINE = 75
 
 LINE_RE = re.compile(r"^vless://([^@]+)@([^:/?#]+):(\d+)\?")
 
@@ -95,7 +99,8 @@ def probe(link, port):
     u = urllib.parse.urlsplit(link)
     q = dict(urllib.parse.parse_qsl(u.query))
     host = u.hostname
-    addr = u.port or 443
+    if not host:
+        return False
     ss, q = _stream(link)
     cfg = {
         "log": {"loglevel": "error"},
@@ -110,7 +115,7 @@ def probe(link, port):
                     "vnext": [
                         {
                             "address": host,
-                            "port": addr,
+                            "port": u.port or 443,
                             "users": [
                                 {
                                     "id": u.username,
@@ -135,23 +140,22 @@ def probe(link, port):
         stderr=subprocess.DEVNULL,
     )
     try:
-        for attempt in range(2):
-            time.sleep(2.0 if attempt == 0 else 1.0)
-            r = subprocess.run(
-                ["curl", "-s", "-m", "12", "-x", "socks5h://127.0.0.1:%d" % port,
-                 "-o", "/dev/null", "-w", "%{http_code}", PROBE_URL],
-                capture_output=True,
-                text=True,
-            )
-            if r.stdout.strip() == "200":
-                return True
-        return False
+        time.sleep(1.2)
+        r = subprocess.run(
+            ["curl", "-s", "-m", str(PROBE_TIMEOUT),
+             "-x", "socks5h://127.0.0.1:%d" % port,
+             "-o", "/dev/null", "-w", "%{http_code}", PROBE_URL],
+            capture_output=True,
+            text=True,
+            timeout=PROBE_TIMEOUT + 4,
+        )
+        return r.stdout.strip() == "200"
     except Exception:
         return False
     finally:
         proc.terminate()
         try:
-            proc.wait(3)
+            proc.wait(2)
         except Exception:
             proc.kill()
         if os.path.exists(path):
@@ -159,20 +163,31 @@ def probe(link, port):
 
 
 def build(text):
-    rows = parse(text)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
-        marks = list(ex.map(lambda p: probe(p[1][0], 26000 + p[0]), enumerate(rows)))
-    live = [r for r, ok in zip(rows, marks) if ok]
-    picked = live if len(live) >= MIN_LIVE else rows
+    rows = parse(text)[:MAX_CANDIDATES]
+    if not rows:
+        return []
+    deadline = time.time() + BUILD_DEADLINE
+    results = [False] * len(rows)
+
+    def run(item):
+        idx, row = item
+        if time.time() > deadline:
+            return idx, False
+        return idx, probe(row[0], 27000 + idx)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        for idx, ok in ex.map(run, list(enumerate(rows))):
+            results[idx] = ok
+    live = [r for r, ok in zip(rows, results) if ok]
     out = []
-    for base, host, frag in picked[:LIMIT]:
+    for base, host, frag in live[:LIMIT]:
         out.append("%s#%s" % (base, urllib.parse.quote(_label(len(out) + 1, frag, host))))
     return out
 
 
 def fetch():
     req = urllib.request.Request(SOURCE_URL, headers={"User-Agent": "curl/8.5.0"})
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+    with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT) as resp:
         return resp.read().decode("utf-8", "replace")
 
 
@@ -192,23 +207,63 @@ def _write_cache(lines):
     os.replace(tmp, CACHE_FILE)
 
 
-def get_links(force=False):
-    if not force:
+def _stale():
+    try:
+        return time.time() - os.path.getmtime(CACHE_FILE) >= TTL
+    except OSError:
+        return True
+
+
+def _refresh():
+    fd = None
+    try:
+        fd = os.open(LOCK_FILE, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
         try:
-            if time.time() - os.path.getmtime(CACHE_FILE) < TTL:
-                cached = _read_cache()
-                if cached:
-                    return cached
+            if time.time() - os.path.getmtime(LOCK_FILE) > 180:
+                os.unlink(LOCK_FILE)
         except OSError:
             pass
+        return
+    except OSError:
+        return
     try:
-        lines = build(fetch())
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        fd = None
+        try:
+            lines = build(fetch())
+        except Exception:
+            lines = []
+        if lines:
+            _write_cache(lines)
+    finally:
+        if fd is not None:
+            os.close(fd)
+        try:
+            os.unlink(LOCK_FILE)
+        except OSError:
+            pass
+
+
+def _refresh_async():
+    threading.Thread(target=_refresh, daemon=True).start()
+
+
+def get_links(force=False):
+    if force:
+        try:
+            lines = build(fetch())
+        except Exception:
+            lines = []
         if lines:
             _write_cache(lines)
             return lines
-    except Exception:
-        pass
-    return _read_cache()
+        return _read_cache()
+    cached = _read_cache()
+    if _stale():
+        _refresh_async()
+    return cached
 
 
 def text():

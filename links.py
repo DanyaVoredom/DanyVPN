@@ -7,7 +7,10 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 XUI_DB = "/etc/x-ui/x-ui.db"
 SINGBOX = "/etc/sing-box/config.json"
 ENC_FILE = os.path.join(BASE_DIR, "vlessenc.json")
-SERVER_HOST = "37.114.46.113"
+SERVER_HOST = os.getenv("VPN_HOST", "37.114.46.113")
+TLS_NAME = os.getenv("VPN_TLS_NAME", "game.37.114.46.113.sslip.io")
+DROP_PORTS = {int(x) for x in os.getenv("VPN_DROP_PORTS", "").replace(" ", "").split(",") if x}
+REALITY_HOST = os.getenv("VPN_REALITY_HOST", "vpn.yukino.my")
 
 LABELS = {
     2053: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 1",
@@ -144,7 +147,7 @@ def _vless_reality(port, uuid, stream, flow=""):
         params["flow"] = flow
     q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
     label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
-    return "vless://%s@%s:%d?%s#%s" % (uuid, SERVER_HOST, port, q, label)
+    return "vless://%s@%s:%d?%s#%s" % (uuid, REALITY_HOST if port == 2094 else SERVER_HOST, port, q, label)
 
 
 def _hysteria2(port):
@@ -205,13 +208,13 @@ def build_links(inbounds, enc, uuid, flow="", allow=None):
     if 2091 in inbounds and uuid and enc.get("2091") and (allow is None or 2091 in allow):
         links[2091] = _vless_xhttp(2091, uuid, inbounds[2091]["stream"], enc["2091"]["enc"])
     if 2090 in inbounds and uuid and (allow is None or 2090 in allow):
-        ts_name = "game.37.114.46.113.sslip.io"
+        ts_name = TLS_NAME
         links[2090] = _vless_xhttp_tls443(uuid, inbounds[2090]["stream"], ts_name)
     if 2092 in inbounds and uuid and (allow is None or 2092 in allow):
-        ts_name = "game.37.114.46.113.sslip.io"
+        ts_name = TLS_NAME
         links[2092] = _trojan_ws_tls443(uuid, inbounds[2092]["stream"], ts_name)
     if 2089 in inbounds and uuid and (allow is None or 2089 in allow):
-        ts_name = "game.37.114.46.113.sslip.io"
+        ts_name = TLS_NAME
         links[2089] = _vless_ws_tls443(uuid, inbounds[2089]["stream"], ts_name)
     if 2094 in inbounds and uuid and (allow is None or 2094 in allow):
         links[2094] = _vless_reality(2094, uuid, inbounds[2094]["stream"], flow=flow or "xtls-rprx-vision")
@@ -222,6 +225,8 @@ def build_links(inbounds, enc, uuid, flow="", allow=None):
                                    tls_name=ts.get("serverName") or "", alpn=alpn[0] if alpn else None)
     if 53065 in inbounds and uuid and (allow is None or 53065 in allow):
         links[53065] = _vless_tcp(53065, uuid)
+    for p in DROP_PORTS:
+        links.pop(p, None)
     if links:
         for hp in (2098, 2097):
             h = _hysteria2(hp)

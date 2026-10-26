@@ -10,6 +10,8 @@ import whitelist
 BASE = os.path.dirname(os.path.abspath(__file__))
 XUI_DB = "/etc/x-ui/x-ui.db"
 SUB_DIR = "/var/www/xray-sub"
+SUB_B64 = os.path.join(SUB_DIR, "sub")
+GAME_B64 = os.path.join(SUB_DIR, "game")
 INDEX = os.path.join(BASE, "templates", "index.html")
 HITS_DB = os.getenv("HITS_DB", "/opt/DanyVPN/data/danyvpn.db")
 
@@ -116,6 +118,24 @@ def personal(sub_id):
     return _b64("\n".join(body) + "\n", sub_id=sub_id)
 
 
+@app.route("/sub")
+def public_sub():
+    full = SUB_B64
+    if not os.path.exists(full):
+        return Response("", mimetype="text/plain")
+    with open(full, "rb") as f:
+        return Response(f.read(), mimetype="text/plain")
+
+
+@app.route("/game")
+def public_game():
+    full = GAME_B64
+    if not os.path.exists(full):
+        return Response("", mimetype="text/plain")
+    with open(full, "rb") as f:
+        return Response(f.read(), mimetype="text/plain")
+
+
 @app.route("/<path:name>")
 def static_files(name):
     if name not in {"sub.png", "mtg.png"}:
@@ -124,6 +144,31 @@ def static_files(name):
     if not os.path.exists(full):
         return Response("not found", status=404, mimetype="text/plain")
     return send_from_directory(SUB_DIR, name)
+
+
+
+@app.route('/reality')
+@app.route('/sub/reality')
+@app.route('/reality/<sub_id>')
+@app.route('/s/<sub_id>/reality')
+def reality_only(sub_id='4gfkqaj6pzzinzyh'):
+    con = _conn()
+    try:
+        row = _client_by_sub_id(con, sub_id)
+        if not row:
+            row = con.execute("select uuid, flow from clients where email='herat' limit 1").fetchone()
+        if not row:
+            abort(404)
+        inbounds = links.read_inbounds(con)
+    finally:
+        con.close()
+    if 2094 not in inbounds:
+        abort(404)
+    _record_hit(sub_id)
+    reality_link = links._vless_reality(2094, row['uuid'], inbounds[2094]['stream'], flow=row['flow'] or 'xtls-rprx-vision')
+    if request.args.get('raw') == '1':
+        return _plain(reality_link + chr(10), sub_id=sub_id)
+    return _b64(reality_link + chr(10), sub_id=sub_id)
 
 
 if __name__ == "__main__":
