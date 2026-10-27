@@ -18,7 +18,7 @@ SOURCE_URL = (
 )
 XRAY = "/usr/local/x-ui/bin/xray-linux-amd64"
 PROBE_URL = "https://api.ipify.org"
-LIMIT = 10
+LIMIT = 1
 TTL = 3600
 FETCH_TIMEOUT = 8
 PROBE_TIMEOUT = 6

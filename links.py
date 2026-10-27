@@ -210,12 +210,9 @@ def build_links(inbounds, enc, uuid, flow="", allow=None):
         ts_name = TLS_NAME
         links[2089] = _vless_ws_tls443(uuid, inbounds[2089]["stream"], ts_name)
     if 2094 in inbounds and uuid and (allow is None or 2094 in allow):
-        links[2094] = _vless_reality(2094, uuid, inbounds[2094]["stream"], flow=flow or "xtls-rprx-vision")
+        links[2094] = _vless_ws(2094, uuid, inbounds[2094]["stream"], "none", tls_name=TLS_NAME, out_port=443)
     if 2093 in inbounds and uuid and (allow is None or 2093 in allow):
-        ts = inbounds[2093]["stream"].get("tlsSettings") or {}
-        alpn = ts.get("alpn") or []
-        links[2093] = _vless_xhttp(2093, uuid, inbounds[2093]["stream"], "none",
-                                   tls_name=ts.get("serverName") or "", alpn=alpn[0] if alpn else None, host=ORIGIN_HOST)
+        links[2093] = _vless_ws(2093, uuid, inbounds[2093]["stream"], "none", tls_name=TLS_NAME, out_port=443)
     if 53065 in inbounds and uuid and (allow is None or 53065 in allow):
         links[53065] = _vless_tcp(53065, uuid)
     if links:
