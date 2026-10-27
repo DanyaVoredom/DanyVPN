@@ -122,6 +122,7 @@ def _vless_ws(port, uuid, stream, enc, tls_name=None, host=None, out_port=None, 
     params = {"encryption": enc, "type": "ws", "path": ws.get("path") or "/", "host": ws.get("host") or ""}
     if mux:
         params["mux"] = "1"
+        params["xudp"] = "1"
     if tls_name:
         params["security"] = "tls"
         params["sni"] = tls_name
