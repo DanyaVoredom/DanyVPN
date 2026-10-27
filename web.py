@@ -5,7 +5,7 @@ import sqlite3
 from flask import Flask, Response, abort, request, send_file, send_from_directory
 
 import links
-import whitelist
+import pool
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 XUI_DB = "/etc/x-ui/x-ui.db"
@@ -113,8 +113,9 @@ def personal(sub_id):
     finally:
         con.close()
     _record_hit(sub_id)
-    body = links.order(links.build_links(inbounds, enc, row["uuid"], flow=row["flow"] or "", allow=allow))
-    body += whitelist.get_links()
+    body = pool.get_links()
+    if not body:
+        body = links.order(links.build_links(inbounds, enc, row["uuid"], flow=row["flow"] or "", allow=allow))
     return _b64("\n".join(body) + "\n", sub_id=sub_id)
 
 

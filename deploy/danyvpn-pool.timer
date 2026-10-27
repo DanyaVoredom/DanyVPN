@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly DanyVPN pool refresh
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=120
+Persistent=true
+Unit=danyvpn-pool.service
+
+[Install]
+WantedBy=timers.target
