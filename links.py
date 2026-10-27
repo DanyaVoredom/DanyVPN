@@ -9,7 +9,6 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 XUI_DB = "/etc/x-ui/x-ui.db"
 SINGBOX = "/etc/sing-box/config.json"
 ENC_FILE = os.path.join(BASE_DIR, "vlessenc.json")
-GAME_HY2 = os.path.join(BASE_DIR, "game_hy2.json")
 SERVER_HOST = os.getenv("VPN_HOST", "37.114.46.113")
 TLS_NAME = os.getenv("VPN_TLS_NAME", "game.37.114.46.113.sslip.io")
 DROP_PORTS = {int(x) for x in os.getenv("VPN_DROP_PORTS", "").replace(" ", "").split(",") if x}
@@ -51,8 +50,8 @@ LABELS = {
     2097: "\U0001F1E9\U0001F1EA DE \u0418\u0433\u0440\u043E\u0432\u043E\u0439 3 (hy2)",
     2095: "\U0001F1E9\U0001F1EA DE \u0418\u0433\u0440\u043E\u0432\u043E\u0439 4 (tuic)",
 }
-MAIN_ORDER = [2053, 2088, 2091, 2094, 2089, 2090, 2092, 3001, 3002, 3003, 53065, 2098, 2097, 2095]
-GAME_ORDER = [3001, 3002, 3003, 2098, 2097, 2095]
+MAIN_ORDER = [2053, 2088, 2091, 2094, 2089, 2090, 2092, 3001, 3002, 3003, 53065]
+GAME_ORDER = [3001, 3002, 3003]
 
 
 def load_enc():
@@ -221,22 +220,6 @@ def _tuic(port):
         return "tuic://%s:%s@%s:%d?%s#%s" % (u.get("uuid"), u.get("password"), ORIGIN_HOST, port, q, label)
     return None
 
-def _game_hy2():
-    try:
-        with open(GAME_HY2) as f:
-            return json.load(f)
-    except Exception:
-        return {}
-
-
-def _hy2_game_link(item):
-    params = {"obfs": "salamander", "obfs-password": item.get("obfs", ""), "sni": item.get("sni", "")}
-    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
-    label = urllib.parse.quote(item.get("label") or "\u0418\u0433\u0440\u043E\u0432\u043E\u0439 (UDP)")
-    return "hysteria2://%s@%s:%d/?%s#%s" % (
-        item.get("password", ""), item.get("host", ""), int(item.get("port", 0)), q, label)
-
-
 def build_links(inbounds, enc, uuid, flow="", allow=None):
     links = {}
     if 2053 in inbounds and uuid and (allow is None or 2053 in allow):
@@ -271,14 +254,12 @@ def build_links(inbounds, enc, uuid, flow="", allow=None):
         t = _tuic(2095)
         if t:
             links[2095] = t
-    for key, item in _game_hy2().items():
-        if not str(key).isdigit():
+    for i, gp in enumerate((2094, 2088, 2090), 1):
+        base = links.get(gp)
+        if not base:
             continue
-        try:
-            k = int(key)
-        except (TypeError, ValueError):
-            continue
-        links[k] = _hy2_game_link(item)
+        label = urllib.parse.quote("DE \u0418\u0433\u0440\u043E\u0432\u043E\u0439 %d (UDP)" % i)
+        links[3000 + i] = base.rsplit("#", 1)[0] + "#" + label
     for p in DROP_PORTS:
         links.pop(p, None)
     return links
