@@ -12,6 +12,12 @@ SQLITE_SOURCES = {
 FILE_SOURCES = {
     "mtproxy-users": "/opt/mtprotoproxy/danyvpn_users.json",
     "vlessenc": "/opt/DanyVPN/vlessenc.json",
+    "env": "/opt/DanyVPN/.env",
+    "caddyfile": "/etc/caddy/Caddyfile",
+    "unit-danyvpn": "/etc/systemd/system/danyvpn.service",
+    "unit-danyvpn-web": "/etc/systemd/system/danyvpn-web.service",
+    "unit-danyvpn-tunnel": "/etc/systemd/system/danyvpn-tunnel.service",
+    "unit-web-env": "/etc/systemd/system/danyvpn-web.service.d/env.conf",
 }
 KEEP = 14
 
@@ -33,11 +39,13 @@ for name, src in SQLITE_SOURCES.items():
 for name, src in FILE_SOURCES.items():
     if not os.path.exists(src):
         continue
-    dst = os.path.join(DEST, "%s-%s.json" % (name, ts))
+    dst = os.path.join(DEST, "%s-%s%s" % (name, ts, os.path.splitext(src)[1]))
     shutil.copy2(src, dst)
     os.chmod(dst, 0o600)
 
-for pattern in ("*.db", "*.json"):
-    files = sorted(glob.glob(os.path.join(DEST, pattern)), key=os.path.getmtime, reverse=True)
+for name in list(SQLITE_SOURCES) + list(FILE_SOURCES):
+    files = sorted(
+        glob.glob(os.path.join(DEST, name + "-*")), key=os.path.getmtime, reverse=True
+    )
     for f in files[KEEP:]:
         os.remove(f)

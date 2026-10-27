@@ -5,7 +5,7 @@ import time
 import uuid
 
 XUI_DB = "/etc/x-ui/x-ui.db"
-PUBLIC_PORTS = (2053, 2088, 2091, 2093, 2094, 2089, 2090, 2092)
+PUBLIC_PORTS = (2053, 2088, 2091, 2093, 2094, 2089, 2090, 2092, 2101, 2102, 2103, 2104, 2105, 2106)
 
 
 def _token(n=16):
@@ -37,7 +37,7 @@ def _sync_inbounds(con, client_id, inbounds=None):
     if inbounds is None:
         inbounds = _public_inbounds(con)
     for iid, port in inbounds:
-        fo = "xtls-rprx-vision" if port == 2094 else ""
+        fo = ""
         cur = con.execute(
             "insert or ignore into client_inbounds (client_id, inbound_id, flow_override, created_at) values (?,?,?,?)",
             (client_id, iid, fo, now),
@@ -83,7 +83,10 @@ def _restart_xui():
 
 
 def ensure_sub_id(tg_id):
-    if not tg_id or int(tg_id) <= 0:
+    try:
+        if not tg_id or int(tg_id) <= 0:
+            return "", False
+    except (TypeError, ValueError):
         return "", False
     con = sqlite3.connect(XUI_DB, timeout=10)
     try:

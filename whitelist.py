@@ -1,7 +1,9 @@
 import concurrent.futures
+import ipaddress
 import json
 import os
 import re
+import socket
 import subprocess
 import tempfile
 import threading
@@ -25,7 +27,7 @@ TTL = 3600
 FETCH_TIMEOUT = 10
 PROBE_TIMEOUT = 6
 MAX_CANDIDATES = 40
-BUILD_DEADLINE = 150
+BUILD_DEADLINE = 240
 CHECK_HOST = "https://check-host.net"
 RU_NODES = (
     "ru1.node.check-host.net",
@@ -61,6 +63,23 @@ def _label(index, frag, host):
         "\u0411\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438 %d" % index
     )
     return "%s %s" % (flag, name) if flag else name
+
+
+def _public_host(host):
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except Exception:
+        return False
+    if not infos:
+        return False
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            return False
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+            return False
+    return True
 
 
 def parse(text):
@@ -167,6 +186,7 @@ def probe(link, port):
         r = subprocess.run(
             [
                 "curl",
+                "-4",
                 "-s",
                 "-m",
                 str(PROBE_TIMEOUT),
@@ -242,7 +262,7 @@ def _ru_alive(host, port):
 
 
 def build(text):
-    rows = parse(text)[:MAX_CANDIDATES]
+    rows = [r for r in parse(text) if _public_host(r[1])][:MAX_CANDIDATES]
     if not rows:
         return []
     deadline = time.time() + BUILD_DEADLINE
@@ -321,7 +341,7 @@ def _refresh():
         fd = os.open(LOCK_FILE, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
         try:
-            if time.time() - os.path.getmtime(LOCK_FILE) > 180:
+            if time.time() - os.path.getmtime(LOCK_FILE) > 300:
                 os.unlink(LOCK_FILE)
         except OSError:
             pass

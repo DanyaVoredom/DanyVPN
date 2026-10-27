@@ -26,7 +26,21 @@ while true; do
         [ -n "$URL" ] && break
         kill -0 "$CF_PID" 2>/dev/null || break
     done
-    if [ -n "$URL" ]; then publish "$URL"; fi
+    if [ -n "$URL" ]; then
+        publish "$URL"
+        OK=0
+        for _ in $(seq 1 20); do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "$URL/healthz")
+            if [ "$CODE" = "200" ]; then OK=1; break; fi
+            sleep 3
+        done
+        if [ "$OK" != "1" ]; then
+            kill "$CF_PID" 2>/dev/null
+            wait "$CF_PID" 2>/dev/null
+            sleep 3
+            continue
+        fi
+    fi
     wait "$CF_PID"
     sleep 5
 done

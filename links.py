@@ -117,9 +117,11 @@ def _vless_ws_tls443(uuid, stream, tls_name, port=443):
     label = urllib.parse.quote(LABELS.get(2089, "port 2089"))
     return "vless://%s@%s:%d?%s#%s" % (uuid, _vpn_addr(), port, q, label)
 
-def _vless_ws(port, uuid, stream, enc, tls_name=None, host=None, out_port=None):
+def _vless_ws(port, uuid, stream, enc, tls_name=None, host=None, out_port=None, mux=False):
     ws = stream.get("wsSettings") or {}
     params = {"encryption": enc, "type": "ws", "path": ws.get("path") or "/", "host": ws.get("host") or ""}
+    if mux:
+        params["mux"] = "1"
     if tls_name:
         params["security"] = "tls"
         params["sni"] = tls_name
@@ -150,7 +152,7 @@ def _vless_tcp(port, uuid):
     params = {"encryption": "none", "security": "none", "type": "tcp", "headerType": "none"}
     q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
     label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
-    return "vless://%s@%s:%d?%s#%s" % (uuid, SERVER_HOST, port, q, label)
+    return "vless://%s@%s:%d?%s#%s" % (uuid, ORIGIN_HOST, port, q, label)
 
 
 def _vless_reality(port, uuid, stream, flow=""):
@@ -192,7 +194,7 @@ def _hysteria2(port):
             params["sni"] = tls["server_name"]
         q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
         label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
-        return "hysteria2://%s@%s:%d/?%s#%s" % (pwd, SERVER_HOST, port, q, label)
+        return "hysteria2://%s@%s:%d/?%s#%s" % (pwd, ORIGIN_HOST, port, q, label)
     return None
 
 
@@ -215,7 +217,7 @@ def _tuic(port):
                   "sni": tls.get("server_name") or ""}
         q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
         label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
-        return "tuic://%s:%s@%s:%d?%s#%s" % (u.get("uuid"), u.get("password"), SERVER_HOST, port, q, label)
+        return "tuic://%s:%s@%s:%d?%s#%s" % (u.get("uuid"), u.get("password"), ORIGIN_HOST, port, q, label)
     return None
 
 def build_links(inbounds, enc, uuid, flow="", allow=None):
@@ -238,10 +240,10 @@ def build_links(inbounds, enc, uuid, flow="", allow=None):
     if 2094 in inbounds and uuid and (allow is None or 2094 in allow):
         links[2094] = _vless_ws(2094, uuid, inbounds[2094]["stream"], "none", tls_name=TLS_NAME, out_port=443)
     if 2093 in inbounds and uuid and (allow is None or 2093 in allow):
-        links[2093] = _vless_ws(2093, uuid, inbounds[2093]["stream"], "none", tls_name=TLS_NAME, out_port=443)
+        links[2093] = _vless_ws(2093, uuid, inbounds[2093]["stream"], "none", tls_name=TLS_NAME, out_port=443, mux=True)
     for gp in (2101, 2102, 2103, 2104, 2105, 2106):
         if gp in inbounds and uuid and (allow is None or gp in allow):
-            links[gp] = _vless_ws(gp, uuid, inbounds[gp]["stream"], "none", tls_name=TLS_NAME, out_port=443)
+            links[gp] = _vless_ws(gp, uuid, inbounds[gp]["stream"], "none", tls_name=TLS_NAME, out_port=443, mux=True)
     if 53065 in inbounds and uuid and (allow is None or 53065 in allow):
         links[53065] = _vless_tcp(53065, uuid)
     if links:
