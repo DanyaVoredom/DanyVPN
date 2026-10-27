@@ -12,24 +12,38 @@ import urllib.request
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CACHE_FILE = os.path.join(BASE_DIR, "data", "whitelist.txt")
 LOCK_FILE = CACHE_FILE + ".lock"
-SOURCE_URL = (
+SOURCES = (
     "https://bitbucket.org/igareck/vpn-configs-for-russia/raw/main/"
-    "Vless-Reality-White-Lists-Rus-Mobile.txt"
+    "Vless-Reality-White-Lists-Rus-Mobile.txt",
+    "https://bitbucket.org/igareck/vpn-configs-for-russia/raw/main/BLACK_VLESS_RUS.txt",
+    "https://bitbucket.org/igareck/vpn-configs-for-russia/raw/main/BLACK_VLESS_RUS_mobile.txt",
 )
 XRAY = "/usr/local/x-ui/bin/xray-linux-amd64"
 PROBE_URL = "https://api.ipify.org"
-LIMIT = 1
+LIMIT = 8
 TTL = 3600
-FETCH_TIMEOUT = 8
+FETCH_TIMEOUT = 10
 PROBE_TIMEOUT = 6
 MAX_CANDIDATES = 40
-BUILD_DEADLINE = 75
+BUILD_DEADLINE = 150
+CHECK_HOST = "https://check-host.net"
+RU_NODES = (
+    "ru1.node.check-host.net",
+    "ru2.node.check-host.net",
+    "ru3.node.check-host.net",
+)
+RU_QUORUM = 2
+RU_TIMEOUT = 8
+RU_RPS_PAUSE = 1.0
 
 LINE_RE = re.compile(r"^vless://([^@]+)@([^:/?#]+):(\d+)\?")
 
 HOST_FLAGS = {
-    "77.95.206.236": "\U0001F1EB\U0001F1EE",
+    "77.95.206.236": "\U0001f1eb\U0001f1ee",
 }
+
+_RU_LOCK = threading.Lock()
+_RU_LAST = 0.0
 
 
 def _flag(frag, host):
@@ -43,7 +57,9 @@ def _flag(frag, host):
 
 def _label(index, frag, host):
     flag = _flag(frag, host)
-    name = "\u0411\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438 %d" % index
+    name = (
+        "\u0411\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438 %d" % index
+    )
     return "%s %s" % (flag, name) if flag else name
 
 
@@ -75,7 +91,10 @@ def _stream(link):
     if net == "grpc":
         ss["grpcSettings"] = {"serviceName": q.get("serviceName", "")}
     elif net == "ws":
-        ss["wsSettings"] = {"path": q.get("path", "/"), "headers": {"Host": q.get("host", host)}}
+        ss["wsSettings"] = {
+            "path": q.get("path", "/"),
+            "headers": {"Host": q.get("host", host)},
+        }
     elif net == "xhttp":
         ss["xhttpSettings"] = {"path": q.get("path", "/"), "host": q.get("host", host)}
     if q.get("security") == "reality":
@@ -105,8 +124,12 @@ def probe(link, port):
     cfg = {
         "log": {"loglevel": "error"},
         "inbounds": [
-            {"port": port, "listen": "127.0.0.1", "protocol": "socks",
-             "settings": {"auth": "noauth", "udp": False}}
+            {
+                "port": port,
+                "listen": "127.0.0.1",
+                "protocol": "socks",
+                "settings": {"auth": "noauth", "udp": False},
+            }
         ],
         "outbounds": [
             {
@@ -142,9 +165,19 @@ def probe(link, port):
     try:
         time.sleep(1.2)
         r = subprocess.run(
-            ["curl", "-s", "-m", str(PROBE_TIMEOUT),
-             "-x", "socks5h://127.0.0.1:%d" % port,
-             "-o", "/dev/null", "-w", "%{http_code}", PROBE_URL],
+            [
+                "curl",
+                "-s",
+                "-m",
+                str(PROBE_TIMEOUT),
+                "-x",
+                "socks5h://127.0.0.1:%d" % port,
+                "-o",
+                "/dev/null",
+                "-w",
+                "%{http_code}",
+                PROBE_URL,
+            ],
             capture_output=True,
             text=True,
             timeout=PROBE_TIMEOUT + 4,
@@ -160,6 +193,52 @@ def probe(link, port):
             proc.kill()
         if os.path.exists(path):
             os.unlink(path)
+
+
+def _ru_get(path):
+    req = urllib.request.Request(
+        CHECK_HOST + path,
+        headers={"Accept": "application/json", "User-Agent": "curl/8.5.0"},
+    )
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        return json.loads(resp.read().decode("utf-8", "replace"))
+
+
+def _ru_alive(host, port):
+    global _RU_LAST
+    if not host:
+        return False
+    with _RU_LOCK:
+        wait = RU_RPS_PAUSE - (time.time() - _RU_LAST)
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            q = [("host", "%s:%d" % (host, port or 443))]
+            q += [("node", n) for n in RU_NODES]
+            data = _ru_get("/check-tcp?" + urllib.parse.urlencode(q))
+        except Exception:
+            _RU_LAST = time.time()
+            return False
+        _RU_LAST = time.time()
+    rid = data.get("request_id")
+    if not rid:
+        return False
+    deadline = time.time() + RU_TIMEOUT
+    while time.time() < deadline:
+        time.sleep(2)
+        try:
+            result = _ru_get("/check-result/" + rid)
+        except Exception:
+            continue
+        values = [v for v in result.values() if isinstance(v, list)]
+        if len(values) < len(RU_NODES) or any(v is None for v in values):
+            continue
+        ok = 0
+        for v in values:
+            if v and isinstance(v[0], dict) and v[0].get("time") is not None:
+                ok += 1
+        return ok >= RU_QUORUM
+    return False
 
 
 def build(text):
@@ -179,16 +258,38 @@ def build(text):
         for idx, ok in ex.map(run, list(enumerate(rows))):
             results[idx] = ok
     live = [r for r, ok in zip(rows, results) if ok]
+    chosen = []
+    for base, host, frag in live[: LIMIT * 2]:
+        if time.time() > deadline:
+            break
+        try:
+            port = urllib.parse.urlsplit(base).port or 443
+        except ValueError:
+            port = 443
+        if _ru_alive(host, port):
+            chosen.append((base, host, frag))
+            if len(chosen) >= LIMIT:
+                break
+    if not chosen:
+        chosen = live[:LIMIT]
     out = []
-    for base, host, frag in live[:LIMIT]:
-        out.append("%s#%s" % (base, urllib.parse.quote(_label(len(out) + 1, frag, host))))
+    for base, host, frag in chosen:
+        out.append(
+            "%s#%s" % (base, urllib.parse.quote(_label(len(out) + 1, frag, host)))
+        )
     return out
 
 
 def fetch():
-    req = urllib.request.Request(SOURCE_URL, headers={"User-Agent": "curl/8.5.0"})
-    with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT) as resp:
-        return resp.read().decode("utf-8", "replace")
+    chunks = []
+    for url in SOURCES:
+        req = urllib.request.Request(url, headers={"User-Agent": "curl/8.5.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT) as resp:
+                chunks.append(resp.read().decode("utf-8", "replace"))
+        except Exception:
+            continue
+    return "\n".join(chunks)
 
 
 def _read_cache():
