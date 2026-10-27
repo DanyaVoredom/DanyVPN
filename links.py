@@ -22,13 +22,19 @@ LABELS = {
     2092: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 7",
     2094: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 4",
     2093: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439",
+    2101: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 2",
+    2102: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 3",
+    2103: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 4",
+    2104: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 5",
+    2105: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 6",
+    2106: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 7",
     53065: "\u0421\u0435\u0440\u0432\u0435\u0440 8",
     2098: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 2",
     2097: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 3 (hy2)",
     2095: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 4 (tuic)",
 }
-MAIN_ORDER = [2053, 2088, 2091, 2094, 2089, 2090, 2092, 2093, 53065, 2098, 2097, 2095]
-GAME_ORDER = [2093, 2098, 2097, 2095]
+MAIN_ORDER = [2053, 2088, 2091, 2094, 2089, 2090, 2092, 2093, 2101, 2102, 2103, 2104, 2105, 2106, 53065, 2098, 2097, 2095]
+GAME_ORDER = [2093, 2101, 2102, 2103, 2104, 2105, 2106, 2098, 2097, 2095]
 
 
 def load_enc():
@@ -213,6 +219,9 @@ def build_links(inbounds, enc, uuid, flow="", allow=None):
         links[2094] = _vless_ws(2094, uuid, inbounds[2094]["stream"], "none", tls_name=TLS_NAME, out_port=443)
     if 2093 in inbounds and uuid and (allow is None or 2093 in allow):
         links[2093] = _vless_ws(2093, uuid, inbounds[2093]["stream"], "none", tls_name=TLS_NAME, out_port=443)
+    for gp in (2101, 2102, 2103, 2104, 2105, 2106):
+        if gp in inbounds and uuid and (allow is None or gp in allow):
+            links[gp] = _vless_ws(gp, uuid, inbounds[gp]["stream"], "none", tls_name=TLS_NAME, out_port=443)
     if 53065 in inbounds and uuid and (allow is None or 53065 in allow):
         links[53065] = _vless_tcp(53065, uuid)
     if links:
