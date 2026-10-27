@@ -1,6 +1,8 @@
 import base64
 import json
 import os
+import socket
+import time
 import urllib.parse
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -12,6 +14,21 @@ TLS_NAME = os.getenv("VPN_TLS_NAME", "game.37.114.46.113.sslip.io")
 DROP_PORTS = {int(x) for x in os.getenv("VPN_DROP_PORTS", "").replace(" ", "").split(",") if x}
 REALITY_HOST = os.getenv("VPN_REALITY_HOST", "37.114.46.113")
 ORIGIN_HOST = os.getenv("VPN_ORIGIN_HOST", "37.114.46.113")
+_ADDR = {"ts": 0.0, "ip": ""}
+
+
+def _vpn_addr():
+    now = time.time()
+    if _ADDR["ip"] and now - _ADDR["ts"] < 300:
+        return _ADDR["ip"]
+    try:
+        for info in socket.getaddrinfo(TLS_NAME, 443, socket.AF_INET, socket.SOCK_STREAM):
+            _ADDR["ip"] = info[4][0]
+            _ADDR["ts"] = now
+            return _ADDR["ip"]
+    except Exception:
+        pass
+    return SERVER_HOST
 
 LABELS = {
     2053: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 1",
@@ -73,7 +90,8 @@ def _vmess(port, uuid, stream, tls_name=None, host=None, out_port=None):
     ws = stream.get("wsSettings") or {}
     payload = {
         "v": "2", "ps": LABELS.get(port, "port %d" % port),
-        "add": host or SERVER_HOST, "port": str(out_port or port), "id": uuid, "aid": "0",
+        "add": _vpn_addr() if tls_name else (host or SERVER_HOST), "port": str(out_port or port),
+        "id": uuid, "aid": "0",
         "scy": "auto", "net": stream.get("network") or "tcp", "type": "none",
         "host": tls_name or ws.get("host") or "", "path": ws.get("path") or "/",
         "tls": "tls" if tls_name else "", "sni": tls_name or "",
@@ -89,7 +107,7 @@ def _trojan_ws_tls443(pwd, stream, tls_name, port=443):
               "security": "tls", "sni": tls_name}
     q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
     label = urllib.parse.quote(LABELS.get(2092, "port 2092"))
-    return "trojan://%s@%s:%d?%s#%s" % (pwd, SERVER_HOST, port, q, label)
+    return "trojan://%s@%s:%d?%s#%s" % (pwd, _vpn_addr(), port, q, label)
 
 def _vless_ws_tls443(uuid, stream, tls_name, port=443):
     ws = stream.get("wsSettings") or {}
@@ -97,7 +115,7 @@ def _vless_ws_tls443(uuid, stream, tls_name, port=443):
               "host": tls_name, "security": "tls", "sni": tls_name}
     q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
     label = urllib.parse.quote(LABELS.get(2089, "port 2089"))
-    return "vless://%s@%s:%d?%s#%s" % (uuid, SERVER_HOST, port, q, label)
+    return "vless://%s@%s:%d?%s#%s" % (uuid, _vpn_addr(), port, q, label)
 
 def _vless_ws(port, uuid, stream, enc, tls_name=None, host=None, out_port=None):
     ws = stream.get("wsSettings") or {}
@@ -108,7 +126,8 @@ def _vless_ws(port, uuid, stream, enc, tls_name=None, host=None, out_port=None):
         params["host"] = tls_name
     q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
     label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
-    return "vless://%s@%s:%d?%s#%s" % (uuid, host or SERVER_HOST, out_port or port, q, label)
+    addr = _vpn_addr() if tls_name else (host or SERVER_HOST)
+    return "vless://%s@%s:%d?%s#%s" % (uuid, addr, out_port or port, q, label)
 
 
 def _vless_xhttp(port, uuid, stream, enc, tls_name=None, alpn=None, host=None, out_port=None):
@@ -123,7 +142,8 @@ def _vless_xhttp(port, uuid, stream, enc, tls_name=None, alpn=None, host=None, o
         params["mode"] = "auto"
     q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
     label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
-    return "vless://%s@%s:%d?%s#%s" % (uuid, host or SERVER_HOST, out_port or port, q, label)
+    addr = _vpn_addr() if tls_name else (host or SERVER_HOST)
+    return "vless://%s@%s:%d?%s#%s" % (uuid, addr, out_port or port, q, label)
 
 
 def _vless_tcp(port, uuid):
