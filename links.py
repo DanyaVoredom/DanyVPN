@@ -122,7 +122,6 @@ def _vless_ws(port, uuid, stream, enc, tls_name=None, host=None, out_port=None, 
     params = {"encryption": enc, "type": "ws", "path": ws.get("path") or "/", "host": ws.get("host") or ""}
     if mux:
         params["mux"] = "1"
-        params["xudp"] = "1"
     if tls_name:
         params["security"] = "tls"
         params["sni"] = tls_name
@@ -241,10 +240,10 @@ def build_links(inbounds, enc, uuid, flow="", allow=None):
     if 2094 in inbounds and uuid and (allow is None or 2094 in allow):
         links[2094] = _vless_ws(2094, uuid, inbounds[2094]["stream"], "none", tls_name=TLS_NAME, out_port=443)
     if 2093 in inbounds and uuid and (allow is None or 2093 in allow):
-        links[2093] = _vless_ws(2093, uuid, inbounds[2093]["stream"], "none", tls_name=TLS_NAME, out_port=443, mux=True)
+        links[2093] = _vless_ws(2093, uuid, inbounds[2093]["stream"], "none", tls_name=TLS_NAME, out_port=443)
     for gp in (2101, 2102, 2103, 2104, 2105, 2106):
         if gp in inbounds and uuid and (allow is None or gp in allow):
-            links[gp] = _vless_ws(gp, uuid, inbounds[gp]["stream"], "none", tls_name=TLS_NAME, out_port=443, mux=True)
+            links[gp] = _vless_ws(gp, uuid, inbounds[gp]["stream"], "none", tls_name=TLS_NAME, out_port=443)
     if 53065 in inbounds and uuid and (allow is None or 53065 in allow):
         links[53065] = _vless_tcp(53065, uuid)
     if links:
