@@ -113,7 +113,8 @@ def personal(sub_id):
     finally:
         con.close()
     _record_hit(sub_id)
-    body = pool.get_links()
+    body = links.own_links(inbounds, enc, row["uuid"], flow=row["flow"] or "", allow=allow)
+    body += pool.get_links()
     if not body:
         body = links.order(links.build_links(inbounds, enc, row["uuid"], flow=row["flow"] or "", allow=allow))
     return _b64("\n".join(body) + "\n", sub_id=sub_id)

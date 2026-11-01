@@ -14,6 +14,8 @@ TLS_NAME = os.getenv("VPN_TLS_NAME", "game.37.114.46.113.sslip.io")
 DROP_PORTS = {int(x) for x in os.getenv("VPN_DROP_PORTS", "").replace(" ", "").split(",") if x}
 REALITY_HOST = os.getenv("VPN_REALITY_HOST", "37.114.46.113")
 ORIGIN_HOST = os.getenv("VPN_ORIGIN_HOST", "37.114.46.113")
+RU_HOST = os.getenv("VPN_RU_HOST", "185.105.117.230")
+RU_HY2_FILE = os.path.join(BASE_DIR, "ru_hy2.json")
 _ADDR = {"ts": 0.0, "ip": ""}
 
 
@@ -155,7 +157,7 @@ def _vless_tcp(port, uuid):
     return "vless://%s@%s:%d?%s#%s" % (uuid, ORIGIN_HOST, port, q, label)
 
 
-def _vless_reality(port, uuid, stream, flow=""):
+def _vless_reality_at(host, port, uuid, stream, flow="", label=None):
     rs = stream.get("realitySettings") or {}
     names = rs.get("serverNames") or []
     ids = rs.get("shortIds") or []
@@ -167,8 +169,52 @@ def _vless_reality(port, uuid, stream, flow=""):
     if flow:
         params["flow"] = flow
     q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
-    label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
-    return "vless://%s@%s:%d?%s#%s" % (uuid, ORIGIN_HOST, port, q, label)
+    text = label or LABELS.get(port, "port %d" % port)
+    return "vless://%s@%s:%d?%s#%s" % (uuid, host, port, q, urllib.parse.quote(text))
+
+
+def _vless_reality(port, uuid, stream, flow=""):
+    return _vless_reality_at(ORIGIN_HOST, port, uuid, stream, flow=flow)
+
+
+def _ru_hy2_links():
+    try:
+        with open(RU_HY2_FILE, encoding="utf-8") as f:
+            items = json.load(f)
+    except Exception:
+        return []
+    out = []
+    for item in items:
+        port = item.get("port")
+        pwd = item.get("password")
+        if not port or not pwd:
+            continue
+        params = {}
+        if item.get("sni"):
+            params["sni"] = item["sni"]
+        if item.get("obfs"):
+            params["obfs"] = item["obfs"]
+        if item.get("obfs_password"):
+            params["obfs-password"] = item["obfs_password"]
+        q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+        label = item.get("label") or "RU \u0421\u0435\u0440\u0432\u0435\u0440 %d" % port
+        out.append("hysteria2://%s@%s:%d/?%s#%s" % (
+            pwd, item.get("server") or RU_HOST, port, q, urllib.parse.quote(label)))
+    return out
+
+
+def own_links(inbounds, enc, uuid, flow="", allow=None):
+    out = []
+    if 2094 in inbounds and uuid and (allow is None or 2094 in allow):
+        stream = inbounds[2094]["stream"]
+        out.append(_vless_reality_at(
+            ORIGIN_HOST, 2094, uuid, stream, flow=flow,
+            label="\U0001F1E9\U0001F1EA DE \u0421\u0435\u0440\u0432\u0435\u0440 1"))
+        out.append(_vless_reality_at(
+            RU_HOST, 2094, uuid, stream, flow=flow,
+            label="\U0001F1F7\U0001F1FA RU \u0431\u0435\u043B\u044B\u0439 1"))
+    out.extend(_ru_hy2_links())
+    return out
 
 
 def _hysteria2(port):

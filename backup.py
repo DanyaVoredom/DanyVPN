@@ -12,6 +12,7 @@ SQLITE_SOURCES = {
 FILE_SOURCES = {
     "mtproxy-users": "/opt/mtprotoproxy/danyvpn_users.json",
     "vlessenc": "/opt/DanyVPN/vlessenc.json",
+    "ru-hy2": "/opt/DanyVPN/ru_hy2.json",
     "env": "/opt/DanyVPN/.env",
     "caddyfile": "/etc/caddy/Caddyfile",
     "unit-danyvpn": "/etc/systemd/system/danyvpn.service",
