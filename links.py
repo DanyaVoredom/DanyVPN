@@ -15,7 +15,7 @@ DROP_PORTS = {int(x) for x in os.getenv("VPN_DROP_PORTS", "").replace(" ", "").s
 REALITY_HOST = os.getenv("VPN_REALITY_HOST", "37.114.46.113")
 ORIGIN_HOST = os.getenv("VPN_ORIGIN_HOST", "37.114.46.113")
 RU_HOST = os.getenv("VPN_RU_HOST", "185.105.117.230")
-RU_REALITY_PORT = int(os.getenv("VPN_RU_REALITY_PORT", "2096"))
+RU_REALITY_FILE = os.path.join(BASE_DIR, "ru_reality.json")
 RU_HY2_FILE = os.path.join(BASE_DIR, "ru_hy2.json")
 _ADDR = {"ts": 0.0, "ip": ""}
 
@@ -178,6 +178,36 @@ def _vless_reality(port, uuid, stream, flow=""):
     return _vless_reality_at(ORIGIN_HOST, port, uuid, stream, flow=flow)
 
 
+def _ru_link(uuid):
+    try:
+        with open(RU_REALITY_FILE, encoding="utf-8") as f:
+            item = json.load(f)
+    except Exception:
+        return None
+    if not uuid or not item.get("port"):
+        return None
+    sni = item.get("sni") or ""
+    if item.get("mode") == "ws":
+        if not sni:
+            return None
+        params = {
+            "encryption": "none", "security": "tls", "sni": sni, "fp": "chrome",
+            "type": "ws", "host": sni, "path": item.get("path") or "/",
+        }
+    else:
+        if not item.get("public_key"):
+            return None
+        params = {
+            "encryption": "none", "security": "reality", "sni": sni, "fp": "chrome",
+            "pbk": item["public_key"], "sid": item.get("short_id") or "",
+            "type": "tcp", "headerType": "none",
+        }
+    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+    label = urllib.parse.quote(item.get("label") or "\U0001F1F7\U0001F1FA RU \u0421\u0435\u0440\u0432\u0435\u0440")
+    host = item.get("host") or RU_HOST
+    return "vless://%s@%s:%d?%s#%s" % (uuid, host, int(item["port"]), q, label)
+
+
 def _ru_hy2_links():
     try:
         with open(RU_HY2_FILE, encoding="utf-8") as f:
@@ -211,9 +241,9 @@ def own_links(inbounds, enc, uuid, flow="", allow=None):
         out.append(_vless_reality_at(
             ORIGIN_HOST, 2094, uuid, stream, flow=flow,
             label="\U0001F1E9\U0001F1EA DE \u0421\u0435\u0440\u0432\u0435\u0440 1"))
-        out.append(_vless_reality_at(
-            RU_HOST, RU_REALITY_PORT, uuid, stream, flow=flow,
-            label="\U0001F1F7\U0001F1FA RU \u0431\u0435\u043B\u044B\u0439 1"))
+        link = _ru_link(uuid)
+        if link:
+            out.append(link)
     out.extend(_ru_hy2_links())
     return out
 

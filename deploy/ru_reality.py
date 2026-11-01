@@ -1,0 +1,123 @@
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+
+BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SECRETS = os.path.join(BASE, "ru_reality.json")
+UNIT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "danyvpn-ru-reality.service")
+DB = "/etc/x-ui/x-ui.db"
+REMOTE_DIR = "/opt/ru-reality"
+REMOTE_CONF = REMOTE_DIR + "/config.json"
+REMOTE_UNIT = "/etc/systemd/system/danyvpn-ru-reality.service"
+SSH_ARGS = [
+    "ssh",
+    "-i", "/root/.ssh/id_suicide",
+    "-o", "StrictHostKeyChecking=no",
+    "-o", "UserKnownHostsFile=/dev/null",
+    "-o", "BatchMode=yes",
+    "-o", "ConnectTimeout=10",
+    "root@10.10.10.1",
+]
+
+
+def remote(cmd, data=None):
+    return subprocess.run(SSH_ARGS + [cmd], input=data, capture_output=True, text=True)
+
+
+def stream_settings(sec):
+    if sec.get("mode", "reality") == "ws":
+        return {
+            "network": "ws",
+            "security": "tls",
+            "tlsSettings": {
+                "serverName": sec["sni"],
+                "alpn": sec.get("alpn") or ["h2", "http/1.1"],
+                "certificates": [{
+                    "certificateFile": sec["certificate"],
+                    "keyFile": sec["key"],
+                }],
+            },
+            "wsSettings": {"path": sec.get("path") or "/"},
+        }
+    return {
+        "network": "tcp",
+        "security": "reality",
+        "realitySettings": {
+            "dest": sec["sni"] + ":443",
+            "privateKey": sec["private_key"],
+            "serverNames": sec["server_names"],
+            "shortIds": [sec["short_id"], ""],
+            "show": False,
+            "xver": 0,
+        },
+    }
+
+
+def build_config():
+    with open(SECRETS, encoding="utf-8") as f:
+        sec = json.load(f)
+    con = sqlite3.connect("file:%s?mode=ro" % DB, uri=True)
+    try:
+        clients = [
+            {"id": r[0], "email": r[1] or ""}
+            for r in con.execute("select uuid, email from clients where enable=1 and uuid <> '' order by id")
+        ]
+    finally:
+        con.close()
+    cfg = {
+        "log": {"loglevel": "warning"},
+        "inbounds": [{
+            "listen": "0.0.0.0",
+            "port": int(sec["port"]),
+            "protocol": "vless",
+            "settings": {"clients": clients, "decryption": "none"},
+            "streamSettings": stream_settings(sec),
+            "tag": "ru-entry",
+        }],
+        "outbounds": [{"protocol": "freedom", "tag": "direct"}],
+    }
+    return json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
+
+
+def main():
+    if not os.path.exists(SECRETS):
+        print("missing %s" % SECRETS)
+        return 1
+    with open(UNIT, encoding="utf-8") as f:
+        unit = f.read()
+    conf = build_config()
+    cur_conf = remote("cat %s 2>/dev/null" % REMOTE_CONF).stdout
+    cur_unit = remote("cat %s 2>/dev/null" % REMOTE_UNIT).stdout
+    conf_changed = cur_conf != conf
+    unit_changed = cur_unit != unit
+    if conf_changed:
+        r = remote("mkdir -p %s && cat > %s" % (REMOTE_DIR, REMOTE_CONF), conf)
+        if r.returncode:
+            print("write config failed: %s" % r.stderr.strip())
+            return 1
+    if unit_changed:
+        r = remote("cat > %s" % REMOTE_UNIT, unit)
+        if r.returncode:
+            print("write unit failed: %s" % r.stderr.strip())
+            return 1
+    active = remote("systemctl is-active danyvpn-ru-reality").stdout.strip() == "active"
+    if unit_changed:
+        remote("systemctl daemon-reload")
+    if not active:
+        r = remote("systemctl enable --now danyvpn-ru-reality")
+        if r.returncode:
+            print("start failed: %s" % r.stderr.strip())
+            return 1
+    if conf_changed and active:
+        r = remote("systemctl restart danyvpn-ru-reality")
+        if r.returncode:
+            print("restart failed: %s" % r.stderr.strip())
+            return 1
+    print("config_changed=%s unit_changed=%s active=%s" % (conf_changed, unit_changed, active))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
