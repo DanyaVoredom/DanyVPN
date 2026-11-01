@@ -15,6 +15,7 @@ DROP_PORTS = {int(x) for x in os.getenv("VPN_DROP_PORTS", "").replace(" ", "").s
 REALITY_HOST = os.getenv("VPN_REALITY_HOST", "37.114.46.113")
 ORIGIN_HOST = os.getenv("VPN_ORIGIN_HOST", "37.114.46.113")
 RU_HOST = os.getenv("VPN_RU_HOST", "185.105.117.230")
+RU_REALITY_PORT = int(os.getenv("VPN_RU_REALITY_PORT", "2096"))
 RU_HY2_FILE = os.path.join(BASE_DIR, "ru_hy2.json")
 _ADDR = {"ts": 0.0, "ip": ""}
 
@@ -211,7 +212,7 @@ def own_links(inbounds, enc, uuid, flow="", allow=None):
             ORIGIN_HOST, 2094, uuid, stream, flow=flow,
             label="\U0001F1E9\U0001F1EA DE \u0421\u0435\u0440\u0432\u0435\u0440 1"))
         out.append(_vless_reality_at(
-            RU_HOST, 2094, uuid, stream, flow=flow,
+            RU_HOST, RU_REALITY_PORT, uuid, stream, flow=flow,
             label="\U0001F1F7\U0001F1FA RU \u0431\u0435\u043B\u044B\u0439 1"))
     out.extend(_ru_hy2_links())
     return out
