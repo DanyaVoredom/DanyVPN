@@ -20,6 +20,10 @@ RELAY_UNIT = os.path.join(BASE, "deploy", "danyvpn-tgrelay.service")
 RELAY_REMOTE_SCRIPT = "/usr/local/bin/danyvpn-tgrelay"
 RELAY_REMOTE_UNIT = "/etc/systemd/system/danyvpn-tgrelay.service"
 RELAY_SERVICE = "danyvpn-tgrelay"
+SYSCTL_LOCAL = os.path.join(BASE, "deploy", "ru_sysctl.conf")
+SYSCTL_REMOTE = "/etc/sysctl.d/99-danyvpn.conf"
+MODULES_LOCAL = os.path.join(BASE, "deploy", "ru_modules.conf")
+MODULES_REMOTE = "/etc/modules-load.d/danyvpn.conf"
 KNOWN_HOSTS = os.path.join(BASE, "deploy", "ru_known_hosts")
 SSH_ARGS = [
     "ssh",
@@ -112,6 +116,33 @@ def sync_relay():
             print("relay restart failed: %s" % r.stderr.strip())
             return None
     return script_changed, unit_changed, active
+
+
+def sync_tuning():
+    with open(SYSCTL_LOCAL, encoding="utf-8") as f:
+        sysctl = f.read()
+    with open(MODULES_LOCAL, encoding="utf-8") as f:
+        modules = f.read()
+    cur_sysctl = remote("cat %s 2>/dev/null" % SYSCTL_REMOTE).stdout
+    cur_modules = remote("cat %s 2>/dev/null" % MODULES_REMOTE).stdout
+    sysctl_changed = cur_sysctl != sysctl
+    modules_changed = cur_modules != modules
+    if modules_changed:
+        r = remote("mkdir -p /etc/modules-load.d && cat > %s" % MODULES_REMOTE, modules)
+        if r.returncode:
+            print("write modules failed: %s" % r.stderr.strip())
+            return None
+    if sysctl_changed:
+        r = remote("cat > %s" % SYSCTL_REMOTE, sysctl)
+        if r.returncode:
+            print("write sysctl failed: %s" % r.stderr.strip())
+            return None
+    if modules_changed or sysctl_changed:
+        r = remote("modprobe tcp_bbr && sysctl --system >/dev/null")
+        if r.returncode:
+            print("apply sysctl failed: %s" % r.stderr.strip())
+            return None
+    return sysctl_changed, modules_changed
 
 
 def build_config():
@@ -241,6 +272,10 @@ def main():
     if relay is None:
         return 1
     relay_script_changed, relay_unit_changed, relay_active = relay
+    tuning = sync_tuning()
+    if tuning is None:
+        return 1
+    sysctl_changed, modules_changed = tuning
     active = remote("systemctl is-active danyvpn-ru-reality").stdout.strip() == "active"
     if unit_changed:
         remote("systemctl daemon-reload")
@@ -260,9 +295,11 @@ def main():
             print("sing-box restart failed: %s" % r.stderr.strip())
             return 1
     print("config_changed=%s unit_changed=%s cert_changed=%s "
-          "relay_script=%s relay_unit=%s relay_active=%s active=%s"
+          "relay_script=%s relay_unit=%s relay_active=%s "
+          "sysctl_changed=%s modules_changed=%s active=%s"
           % (conf_changed, unit_changed, cert_changed,
-             relay_script_changed, relay_unit_changed, relay_active, active))
+             relay_script_changed, relay_unit_changed, relay_active,
+             sysctl_changed, modules_changed, active))
     return 0
 
 
