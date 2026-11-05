@@ -205,10 +205,8 @@ def proxies(links):
             if not proxy or not proxy.get("server") or not proxy.get("port"):
                 continue
             name = proxy["name"]
-            suffix = 2
             while name in names:
-                name = "%s (%d)" % (proxy["name"], suffix)
-                suffix += 1
+                name = name + "\u200b"
             proxy["name"] = name
             names.add(name)
             out.append(proxy)
