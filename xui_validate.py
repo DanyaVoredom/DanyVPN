@@ -39,6 +39,14 @@ def validate():
         if bad_flow:
             problems.append("порт 2094: у %d клиентов нет flow xtls-rprx-vision" % bad_flow)
 
+        bad_client_flow = con.execute(
+            "select count(*) from clients c join client_inbounds ci on ci.client_id=c.id "
+            "join inbounds i on i.id=ci.inbound_id where i.port=2094 "
+            "and (c.flow is null or c.flow!='xtls-rprx-vision')"
+        ).fetchone()[0]
+        if bad_client_flow:
+            problems.append("порт 2094: у %d клиентов пустой flow в clients" % bad_client_flow)
+
         orphans = con.execute(
             "select count(*) from client_inbounds ci left join clients c on c.id=ci.client_id where c.id is null"
         ).fetchone()[0]

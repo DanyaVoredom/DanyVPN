@@ -97,6 +97,9 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(self.monitor.label_of("net:awg0"), "интерфейс awg0")
         self.assertEqual(self.monitor.label_of("dns:dot"), "DNS dot")
         self.assertEqual(self.monitor.label_of("dns:plain"), "DNS plain")
+        self.assertEqual(self.monitor.label_of("ru:host"), "RU хост")
+        self.assertEqual(self.monitor.label_of("ru:svc:caddy"), "RU сервис Caddy RU")
+        self.assertEqual(self.monitor.label_of("ru:tcp:2101"), "RU порт 2101 (вход RU)")
         self.assertEqual(self.monitor.label_of("disk"), "диск")
 
     def test_state_roundtrip(self):
@@ -172,6 +175,34 @@ class LinksTest(unittest.TestCase):
             }}},
         }
         self.assertEqual(self.links.own_links(inbounds, {}, "uuid-1", allow={2088}), [])
+
+    def test_reality_default_flow(self):
+        inbounds = {
+            2094: {"stream": {"realitySettings": {
+                "serverNames": ["ya.ru"], "shortIds": ["ab"], "publicKey": "pk",
+            }}},
+        }
+        out = self.links.own_links(inbounds, {}, "uuid-1")
+        self.assertEqual(len(out), 1)
+        self.assertIn("flow=xtls-rprx-vision", out[0])
+
+
+class ClashTest(unittest.TestCase):
+    def test_auto_group(self):
+        import clash
+        vless = ("vless://u@1.2.3.4:443?encryption=none&security=tls&type=ws"
+                 "&path=%2Fx&host=a.b&sni=a.b#Node")
+        hy2 = "hysteria2://p@5.6.7.8:443/?sni=a.b&obfs=salamander&obfs-password=q#Hy"
+        text = clash.subscription([vless, hy2])
+        self.assertIn("url-test", text)
+        self.assertIn('"Auto"', text)
+        self.assertIn("MATCH,Auto", text)
+        self.assertIn('"Node"', text)
+        self.assertIn('"Hy"', text)
+
+    def test_skip_unsupported(self):
+        import clash
+        self.assertEqual(clash.subscription(["vless://u@1.2.3.4:443?type=grpc"]), "")
 
 
 class DbTest(unittest.TestCase):

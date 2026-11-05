@@ -17,6 +17,7 @@ ORIGIN_HOST = os.getenv("VPN_ORIGIN_HOST", "37.114.46.113")
 RU_HOST = os.getenv("VPN_RU_HOST", "185.105.117.230")
 RU_REALITY_FILE = os.path.join(BASE_DIR, "ru_reality.json")
 RU_HY2_FILE = os.path.join(BASE_DIR, "ru_hy2.json")
+REALITY_FLOW = "xtls-rprx-vision"
 _ADDR = {"ts": 0.0, "ip": ""}
 
 
@@ -174,10 +175,6 @@ def _vless_reality_at(host, port, uuid, stream, flow="", label=None):
     return "vless://%s@%s:%d?%s#%s" % (uuid, host, port, q, urllib.parse.quote(text))
 
 
-def _vless_reality(port, uuid, stream, flow=""):
-    return _vless_reality_at(ORIGIN_HOST, port, uuid, stream, flow=flow)
-
-
 def _ru_links(uuid):
     try:
         with open(RU_REALITY_FILE, encoding="utf-8") as f:
@@ -328,7 +325,7 @@ def build_links(inbounds, enc, uuid, flow="", allow=None):
         links[2089] = _vless_ws_tls443(uuid, inbounds[2089]["stream"], ts_name)
     if 2094 in inbounds and uuid and (allow is None or 2094 in allow):
         links[2094] = _vless_reality_at(
-            ORIGIN_HOST, 2094, uuid, inbounds[2094]["stream"], flow=flow,
+            ORIGIN_HOST, 2094, uuid, inbounds[2094]["stream"], flow=flow or REALITY_FLOW,
             label=LABELS.get(2094))
     if 2093 in inbounds and uuid and (allow is None or 2093 in allow):
         links[2093] = _vless_ws(2093, uuid, inbounds[2093]["stream"], "none", tls_name=TLS_NAME, out_port=443)

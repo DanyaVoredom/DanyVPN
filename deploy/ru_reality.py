@@ -11,6 +11,9 @@ DB = "/etc/x-ui/x-ui.db"
 REMOTE_DIR = "/opt/ru-reality"
 REMOTE_CONF = REMOTE_DIR + "/config.json"
 REMOTE_UNIT = "/etc/systemd/system/danyvpn-ru-reality.service"
+CADDY_DIR = "/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/vpn.yukino.my"
+CERT_DIR = "/etc/sing-box/caddy"
+CERT_FILES = ("vpn.yukino.my.crt", "vpn.yukino.my.key")
 SSH_ARGS = [
     "ssh",
     "-i", "/root/.ssh/id_suicide",
@@ -55,6 +58,19 @@ def stream_settings(sec):
     }
 
 
+def sync_certs():
+    parts = ["a=0"]
+    for name in CERT_FILES:
+        src = "%s/%s" % (CADDY_DIR, name)
+        dst = "%s/%s" % (CERT_DIR, name)
+        parts.append(
+            "if [ -f %s ] && ! cmp -s %s %s; then cp %s %s; chmod 600 %s; a=1; fi"
+            % (src, src, dst, src, dst, dst)
+        )
+    r = remote("; ".join(parts) + "; echo $a")
+    return r.stdout.strip().endswith("1")
+
+
 def build_config():
     with open(SECRETS, encoding="utf-8") as f:
         sec = json.load(f)
@@ -87,6 +103,7 @@ def main():
         return 1
     with open(UNIT, encoding="utf-8") as f:
         unit = f.read()
+    cert_changed = sync_certs()
     conf = build_config()
     cur_conf = remote("cat %s 2>/dev/null" % REMOTE_CONF).stdout
     cur_unit = remote("cat %s 2>/dev/null" % REMOTE_UNIT).stdout
@@ -110,12 +127,18 @@ def main():
         if r.returncode:
             print("start failed: %s" % r.stderr.strip())
             return 1
-    if conf_changed and active:
+    if (conf_changed or cert_changed) and active:
         r = remote("systemctl restart danyvpn-ru-reality")
         if r.returncode:
             print("restart failed: %s" % r.stderr.strip())
             return 1
-    print("config_changed=%s unit_changed=%s active=%s" % (conf_changed, unit_changed, active))
+    if cert_changed:
+        r = remote("systemctl restart sing-box")
+        if r.returncode:
+            print("sing-box restart failed: %s" % r.stderr.strip())
+            return 1
+    print("config_changed=%s unit_changed=%s cert_changed=%s active=%s"
+          % (conf_changed, unit_changed, cert_changed, active))
     return 0
 
 

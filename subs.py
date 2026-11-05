@@ -5,6 +5,8 @@ import time
 import uuid
 
 XUI_DB = "/etc/x-ui/x-ui.db"
+REALITY_PORT = 2094
+REALITY_FLOW = "xtls-rprx-vision"
 PUBLIC_PORTS = (2053, 2088, 2091, 2093, 2094, 2089, 2090, 2092, 2101, 2102, 2103, 2104, 2105, 2106)
 
 
@@ -37,12 +39,17 @@ def _sync_inbounds(con, client_id, inbounds=None):
     if inbounds is None:
         inbounds = _public_inbounds(con)
     for iid, port in inbounds:
-        fo = ""
+        fo = REALITY_FLOW if port == REALITY_PORT else ""
         cur = con.execute(
             "insert or ignore into client_inbounds (client_id, inbound_id, flow_override, created_at) values (?,?,?,?)",
             (client_id, iid, fo, now),
         )
         added += cur.rowcount
+        if port == REALITY_PORT:
+            con.execute(
+                "update client_inbounds set flow_override=? where client_id=? and inbound_id=? and (flow_override is null or flow_override<>?)",
+                (REALITY_FLOW, client_id, iid, REALITY_FLOW),
+            )
     return added
 
 
@@ -53,6 +60,10 @@ def sync_all_inbounds():
         added = 0
         for row in con.execute("select id from clients"):
             added += _sync_inbounds(con, row[0], inbounds)
+        con.execute(
+            "update clients set flow=? where id in (select client_id from client_inbounds ci join inbounds i on i.id=ci.inbound_id where i.port=?) and (flow is null or flow<>?)",
+            (REALITY_FLOW, REALITY_PORT, REALITY_FLOW),
+        )
         con.commit()
         return added
     finally:
@@ -66,8 +77,8 @@ def _insert_client(con, tg_id):
     now = int(time.time() * 1000)
     cur = con.execute(
         """insert into clients (email, sub_id, uuid, password, auth, flow, security, limit_ip, total_gb, expiry_time, enable, tg_id, group_name, comment, reset, created_at, updated_at)
-           values (?,?,?,?,'','','auto',0,0,0,1,?,'','',0,?,?)""",
-        (email, sub_id, new_uuid, new_uuid, int(tg_id), now, now),
+           values (?,?,?,?,'',?,'auto',0,0,0,1,?,'','',0,?,?)""",
+        (email, sub_id, new_uuid, new_uuid, REALITY_FLOW, int(tg_id), now, now),
     )
     client_id = cur.lastrowid
     _sync_inbounds(con, client_id)

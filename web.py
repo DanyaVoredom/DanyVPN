@@ -4,6 +4,7 @@ import sqlite3
 
 from flask import Flask, Response, abort, request, send_file, send_from_directory
 
+import clash
 import links
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -68,8 +69,8 @@ def _traffic_for_sub(con, sub_id):
     return up, down, total, expire
 
 
-def _plain(body, sub_id=None):
-    resp = Response(body, mimetype="text/plain")
+def _plain(body, sub_id=None, mimetype="text/plain"):
+    resp = Response(body, mimetype=mimetype)
     resp.headers["Profile-Update-Interval"] = "1"
     up = down = total = expire = 0
     if sub_id:
@@ -86,6 +87,30 @@ def _plain(body, sub_id=None):
 
 def _b64(text, sub_id=None):
     return _plain(base64.b64encode(text.encode("utf-8")).decode("ascii"), sub_id=sub_id)
+
+
+def _wants_clash():
+    if request.args.get("format") == "clash":
+        return True
+    ua = (request.headers.get("User-Agent") or "").lower()
+    return any(name in ua for name in ("clash", "mihomo", "stash", "flclash"))
+
+
+def _own(con, row, sub_id):
+    return links.own_links(
+        links.read_inbounds(con),
+        links.load_enc(),
+        row["uuid"],
+        flow=row["flow"] or "",
+        allow=links.ports_for_sub_id(con, sub_id),
+    )
+
+
+def _clash_response(con, row, sub_id):
+    text = clash.subscription(_own(con, row, sub_id))
+    if not text:
+        abort(404)
+    return _plain(text, sub_id=sub_id, mimetype="text/yaml")
 
 
 @app.route("/")
@@ -106,16 +131,34 @@ def personal(sub_id):
         row = _client_by_sub_id(con, sub_id)
         if not row:
             abort(404)
-        enc = links.load_enc()
-        inbounds = links.read_inbounds(con)
-        allow = links.ports_for_sub_id(con, sub_id)
+        if _wants_clash():
+            resp = _clash_response(con, row, sub_id)
+            _record_hit(sub_id)
+            return resp
+        body = _own(con, row, sub_id)
+        if not body:
+            body = links.order(links.build_links(
+                links.read_inbounds(con), links.load_enc(), row["uuid"],
+                flow=row["flow"] or "", allow=links.ports_for_sub_id(con, sub_id)))
     finally:
         con.close()
     _record_hit(sub_id)
-    body = links.own_links(inbounds, enc, row["uuid"], flow=row["flow"] or "", allow=allow)
-    if not body:
-        body = links.order(links.build_links(inbounds, enc, row["uuid"], flow=row["flow"] or "", allow=allow))
     return _b64("\n".join(body) + "\n", sub_id=sub_id)
+
+
+@app.route("/s/<sub_id>/clash")
+@app.route("/s/<sub_id>/mihomo")
+def clash_sub(sub_id):
+    con = _conn()
+    try:
+        row = _client_by_sub_id(con, sub_id)
+        if not row:
+            abort(404)
+        resp = _clash_response(con, row, sub_id)
+        _record_hit(sub_id)
+        return resp
+    finally:
+        con.close()
 
 
 @app.route("/sub")
@@ -167,7 +210,7 @@ def reality_only(sub_id='4gfkqaj6pzzinzyh'):
     _record_hit(sub_id)
     reality_link = links._vless_reality_at(
         links.ORIGIN_HOST, 2094, row['uuid'], inbounds[2094]['stream'],
-        flow=row['flow'] or '', label=links.LABELS.get(2094))
+        flow=row['flow'] or links.REALITY_FLOW, label=links.LABELS.get(2094))
     if request.args.get('raw') == '1':
         return _plain(reality_link + chr(10), sub_id=sub_id)
     return _b64(reality_link + chr(10), sub_id=sub_id)

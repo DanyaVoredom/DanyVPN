@@ -1,0 +1,11 @@
+[Unit]
+Description=DanyVPN prod autoreload timer
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=10min
+RandomizedDelaySec=60
+Unit=danyvpn-autoreload.service
+
+[Install]
+WantedBy=timers.target

@@ -13,6 +13,18 @@ XUI_DB = "/etc/x-ui/x-ui.db"
 STATE_FILE = "/opt/DanyVPN/data/monitor_state.json"
 SUB_FILE = "/var/www/xray-sub/sub.txt"
 SUB_MIN_ENTRIES = 3
+RU_HOST = "root@10.10.10.1"
+RU_KEY = "/root/.ssh/id_suicide"
+RU_SERVICES = {
+    "danyvpn-ru-reality": "xray RU",
+    "sing-box": "sing-box RU",
+    "caddy": "Caddy RU",
+    "danyvpn-tgrelay": "TG релей RU",
+}
+RU_PORTS = {
+    443: "Caddy RU",
+    2101: "вход RU",
+}
 
 SERVICES = {
     "x-ui": "панель x-ui",
@@ -153,9 +165,47 @@ def _fmt_gb(value):
     return "%.2f ГБ" % gb
 
 
+def _ru_checks():
+    commands = ["systemctl is-active %s" % name for name in RU_SERVICES]
+    for port in RU_PORTS:
+        commands.append("ss -ltnH | grep -q ':%d ' && echo active || echo inactive" % port)
+    try:
+        r = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+             "-o", "StrictHostKeyChecking=accept-new", "-o", "LogLevel=ERROR",
+             "-i", RU_KEY, RU_HOST, "; ".join(commands)],
+            capture_output=True, text=True, timeout=25,
+        )
+    except Exception:
+        return {"ru:host": False}, ["RU хост недоступен"]
+    lines = [line.strip() for line in r.stdout.splitlines()]
+    if r.returncode != 0 or len(lines) < len(RU_SERVICES) + len(RU_PORTS):
+        return {"ru:host": False}, ["RU хост недоступен"]
+    state = {"ru:host": True}
+    problems = []
+    index = 0
+    for name, label in RU_SERVICES.items():
+        ok = lines[index] == "active"
+        index += 1
+        state["ru:svc:" + name] = ok
+        if not ok:
+            problems.append("RU сервис: " + label)
+    for port, label in RU_PORTS.items():
+        ok = lines[index] == "active"
+        index += 1
+        state["ru:tcp:%d" % port] = ok
+        if not ok:
+            problems.append("RU порт %d (%s)" % (port, label))
+    return state, problems
+
+
 def gather():
     state = {}
     problems = []
+
+    ru_state, ru_problems = _ru_checks()
+    state.update(ru_state)
+    problems.extend(ru_problems)
 
     for name, label in SERVICES.items():
         ok = _service_ok(name)
@@ -291,6 +341,15 @@ def label_of(key):
         return "udp %s (%s)" % (name, UDP_PORTS.get(int(name), ""))
     if kind == "http":
         return "проверка " + name
+    if kind == "ru":
+        if name == "host":
+            return "RU хост"
+        sub, value = name.split(":", 1)
+        if sub == "svc":
+            return "RU сервис " + RU_SERVICES.get(value, value)
+        if sub == "tcp":
+            return "RU порт %s (%s)" % (value, RU_PORTS.get(int(value), ""))
+        return "RU " + name
     if kind == "net":
         return "интерфейс " + name
     if kind == "dns":

@@ -1,0 +1,10 @@
+[Unit]
+Description=DanyVPN prod autoreload
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/DanyVPN/deploy/danyvpn-autoreload.sh
+Nice=10
+TimeoutStartSec=180
