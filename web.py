@@ -165,10 +165,10 @@ def personal(sub_id):
             body = links.order(links.build_links(
                 links.read_inbounds(con), links.load_enc(), row["uuid"],
                 flow=row["flow"] or "", allow=links.ports_for_sub_id(con, sub_id)))
+        _record_hit(sub_id)
+        return _b64("\n".join(body) + "\n", sub_id=sub_id, con=con)
     finally:
         con.close()
-    _record_hit(sub_id)
-    return _b64("\n".join(body) + "\n", sub_id=sub_id, con=con)
 
 
 @app.route("/s/<sub_id>/clash")

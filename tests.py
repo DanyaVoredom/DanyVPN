@@ -346,6 +346,33 @@ class WebTest(unittest.TestCase):
         self.assertNotIn("/sub/reality", routes)
         self.assertIn("/reality/<sub_id>", routes)
 
+    def test_personal_reuses_connection(self):
+        import sqlite3
+        import web
+        tmp = tempfile.mkdtemp()
+        xui = os.path.join(tmp, "xui.db")
+        con = sqlite3.connect(xui)
+        con.executescript(
+            "create table clients (id integer, email text, uuid text, flow text, "
+            "sub_id text, total_gb integer, expiry_time integer);"
+            "create table inbounds (id integer, port integer, protocol text, "
+            "remark text, stream_settings text, settings text, enable integer);"
+            "create table client_inbounds (client_id integer, inbound_id integer);"
+            "create table client_traffics (email text, up integer, down integer);"
+            "insert into clients values (1,'a','u','','s',0,0);"
+        )
+        con.commit()
+        con.close()
+        old_xui, old_hits = web.XUI_DB, web.HITS_DB
+        web.XUI_DB = xui
+        web.HITS_DB = os.path.join(tmp, "bot.db")
+        try:
+            response = web.app.test_client().get("/s/s")
+            self.assertEqual(response.status_code, 200)
+        finally:
+            web.XUI_DB, web.HITS_DB = old_xui, old_hits
+            shutil.rmtree(tmp, ignore_errors=True)
+
 
 class ClashTest(unittest.TestCase):
     def test_auto_groups(self):
