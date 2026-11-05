@@ -41,6 +41,7 @@ def stream_settings(sec):
         return {
             "network": "ws",
             "security": "tls",
+            "sockopt": {"tcpNoDelay": True, "tcpKeepAliveInterval": 30, "tcpFastOpen": True},
             "tlsSettings": {
                 "serverName": sec["sni"],
                 "alpn": sec.get("alpn") or ["h2", "http/1.1"],
@@ -54,6 +55,7 @@ def stream_settings(sec):
     return {
         "network": "tcp",
         "security": "reality",
+        "sockopt": {"tcpNoDelay": True, "tcpKeepAliveInterval": 30, "tcpFastOpen": True},
         "realitySettings": {
             "dest": sec["sni"] + ":443",
             "privateKey": sec["private_key"],
@@ -165,6 +167,7 @@ def build_config():
             "streamSettings": {
                 "network": "xhttp",
                 "security": "none",
+                "sockopt": {"tcpNoDelay": True, "tcpKeepAliveInterval": 30, "tcpFastOpen": True},
                 "xhttpSettings": {"path": xhttp.get("path") or "/xh"},
             },
             "tag": "ru-xhttp-%d" % int(xhttp["port"]),
