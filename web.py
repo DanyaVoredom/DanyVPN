@@ -73,6 +73,7 @@ def _traffic_for_sub(con, sub_id):
 
 def _plain(body, sub_id=None, mimetype="text/plain"):
     resp = Response(body, mimetype=mimetype)
+    resp.headers["Cache-Control"] = "no-store"
     resp.headers["Profile-Update-Interval"] = "1"
     up = down = total = expire = 0
     if sub_id:

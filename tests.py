@@ -217,6 +217,14 @@ class ClashTest(unittest.TestCase):
         self.assertIn("MATCH,\u0410\u0432\u0442\u043e", text)
         self.assertLess(text.index('"\u0410\u0432\u0442\u043e"'), text.index('"\u0410\u0432\u0442\u043e \u0431\u0435\u043b\u044b\u0435'))
 
+    def test_white_category_skips_hysteria(self):
+        import clash
+        import happ
+        self.assertEqual(clash._category("\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", "vless"), "white")
+        self.assertEqual(clash._category("\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", "hysteria2"), "black")
+        self.assertEqual(happ._category("\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", "vless"), "white")
+        self.assertEqual(happ._category("\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", "hysteria"), "black")
+
     def test_skip_unsupported(self):
         import clash
         self.assertEqual(clash.subscription(["vless://u@1.2.3.4:443?type=grpc"]), "")
