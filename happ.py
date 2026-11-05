@@ -1,0 +1,325 @@
+import base64
+import json
+import urllib.parse
+
+AUTO_NAME = "\u0410\u0432\u0442\u043e"
+TEST_URL = "https://www.gstatic.com/generate_204"
+
+DIRECT = {"tag": "direct", "protocol": "freedom", "settings": {"redirect": "", "noises": []}}
+BLOCK = {"tag": "block", "protocol": "blackhole", "settings": {"response": {"type": "http"}}}
+
+
+def _label(link):
+    if "#" not in link:
+        return ""
+    return urllib.parse.unquote(link.split("#", 1)[1]).split("://")[-1]
+
+
+def _query(link):
+    return dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(link).query))
+
+
+def _ws(stream, query):
+    opts = {"path": query.get("path") or "/"}
+    host = query.get("host") or query.get("sni")
+    if host:
+        opts["headers"] = {"Host": host}
+    stream["network"] = "ws"
+    stream["wsSettings"] = opts
+
+
+def _tls(query, host):
+    return {
+        "serverName": query.get("sni") or query.get("host") or host,
+        "fingerprint": query.get("fp") or "chrome",
+    }
+
+
+def _vless(link):
+    u = urllib.parse.urlsplit(link)
+    q = _query(link)
+    if (q.get("encryption") or "none") not in ("", "none"):
+        return None
+    network = (q.get("type") or "tcp").lower()
+    if network not in ("tcp", "ws"):
+        return None
+    security = (q.get("security") or "").lower()
+    stream = {}
+    if network == "ws":
+        _ws(stream, q)
+    else:
+        stream["network"] = "tcp"
+    if security == "reality":
+        stream["security"] = "reality"
+        stream["realitySettings"] = {
+            "serverName": q.get("sni") or "",
+            "fingerprint": q.get("fp") or "chrome",
+            "publicKey": q.get("pbk") or "",
+            "shortId": q.get("sid") or "",
+            "spiderX": "/",
+        }
+    elif security == "tls":
+        stream["security"] = "tls"
+        stream["tlsSettings"] = _tls(q, u.hostname)
+    else:
+        stream["security"] = "none"
+    settings = {
+        "address": u.hostname,
+        "port": u.port or 443,
+        "id": urllib.parse.unquote(u.username or ""),
+        "encryption": "none",
+        "level": 8,
+    }
+    if q.get("flow"):
+        settings["flow"] = q["flow"]
+    return {
+        "protocol": "vless",
+        "tag": "proxy",
+        "settings": settings,
+        "streamSettings": stream,
+    }
+
+
+def _vmess(link):
+    body = link[8:].split("#", 1)[0]
+    try:
+        data = json.loads(base64.b64decode(body + "=" * (-len(body) % 4)).decode("utf-8", "replace"))
+    except Exception:
+        return None
+    host = str(data.get("add") or "")
+    uid = str(data.get("id") or "")
+    if not host or not uid:
+        return None
+    network = (data.get("net") or "tcp").lower()
+    if network not in ("tcp", "ws"):
+        return None
+    try:
+        port = int(data.get("port") or 443)
+    except (TypeError, ValueError):
+        return None
+    stream = {}
+    if network == "ws":
+        query = {
+            "path": data.get("path"),
+            "host": data.get("host"),
+            "sni": data.get("sni"),
+            "fp": data.get("fp"),
+        }
+        _ws(stream, query)
+    else:
+        stream["network"] = "tcp"
+    if (data.get("tls") or "").lower() == "tls":
+        stream["security"] = "tls"
+        stream["tlsSettings"] = {
+            "serverName": data.get("sni") or data.get("host") or host,
+            "fingerprint": data.get("fp") or "chrome",
+        }
+    else:
+        stream["security"] = "none"
+    return {
+        "protocol": "vmess",
+        "tag": "proxy",
+        "settings": {
+            "address": host,
+            "port": port,
+            "id": uid,
+            "security": data.get("scy") or "auto",
+            "level": 8,
+        },
+        "streamSettings": stream,
+    }
+
+
+def _trojan(link):
+    u = urllib.parse.urlsplit(link)
+    q = _query(link)
+    network = (q.get("type") or "tcp").lower()
+    if network not in ("tcp", "ws"):
+        return None
+    stream = {}
+    if network == "ws":
+        _ws(stream, q)
+    else:
+        stream["network"] = "tcp"
+    stream["security"] = "tls"
+    stream["tlsSettings"] = _tls(q, u.hostname)
+    return {
+        "protocol": "trojan",
+        "tag": "proxy",
+        "settings": {
+            "servers": [{
+                "address": u.hostname,
+                "port": u.port or 443,
+                "password": urllib.parse.unquote(u.username or ""),
+                "level": 8,
+            }]
+        },
+        "streamSettings": stream,
+    }
+
+
+def _hysteria(link):
+    u = urllib.parse.urlsplit(link)
+    q = _query(link)
+    obfs = (q.get("obfs") or "").lower()
+    if obfs and obfs != "salamander":
+        return None
+    stream = {
+        "network": "hysteria",
+        "security": "tls",
+        "tlsSettings": {"serverName": q.get("sni") or u.hostname},
+        "hysteriaSettings": {
+            "version": 2,
+            "auth": urllib.parse.unquote(u.username or ""),
+        },
+    }
+    password = q.get("obfs-password") or ""
+    if obfs == "salamander" and password:
+        stream["finalmask"] = {
+            "udp": [{"type": "salamander", "settings": {"password": password}}]
+        }
+    return {
+        "protocol": "hysteria",
+        "tag": "proxy",
+        "settings": {
+            "version": 2,
+            "address": u.hostname,
+            "port": u.port or 443,
+        },
+        "streamSettings": stream,
+    }
+
+
+CONVERTERS = (
+    ("vless://", _vless),
+    ("vmess://", _vmess),
+    ("trojan://", _trojan),
+    ("hysteria2://", _hysteria),
+    ("hy2://", _hysteria),
+)
+
+
+def _address(proxy):
+    settings = proxy["settings"]
+    if settings.get("address"):
+        return settings["address"]
+    servers = settings.get("servers") or []
+    if servers and servers[0].get("address"):
+        return servers[0]["address"]
+    return ""
+
+
+def _remark(link, proxy):
+    if link.startswith("vmess://"):
+        body = link[8:].split("#", 1)[0]
+        try:
+            data = json.loads(base64.b64decode(
+                body + "=" * (-len(body) % 4)).decode("utf-8", "replace"))
+            if data.get("ps"):
+                return str(data["ps"])
+        except Exception:
+            pass
+    return _label(link) or "%s:%d" % (_address(proxy), proxy["settings"].get("port") or 443)
+
+
+def _base(remark, outbounds, rules):
+    return {
+        "remarks": remark,
+        "log": {"loglevel": "warning"},
+        "dns": {
+            "tag": "dns_out",
+            "queryStrategy": "UseIP",
+            "servers": [{"address": "8.8.8.8", "skipFallback": False}],
+        },
+        "inbounds": [
+            {
+                "listen": "127.0.0.1",
+                "port": 10808,
+                "protocol": "socks",
+                "settings": {"auth": "noauth", "udp": True, "userLevel": 8},
+                "sniffing": {
+                    "destOverride": ["http", "tls", "quic", "fakedns"],
+                    "enabled": True,
+                },
+                "tag": "mixed",
+            },
+            {
+                "listen": "127.0.0.1",
+                "port": 10809,
+                "protocol": "http",
+                "settings": {"userLevel": 8},
+                "tag": "http",
+            },
+        ],
+        "outbounds": outbounds,
+        "policy": {
+            "levels": {
+                "8": {
+                    "connIdle": 300,
+                    "downlinkOnly": 1,
+                    "handshake": 4,
+                    "uplinkOnly": 1,
+                }
+            },
+            "system": {"statsOutboundUplink": True, "statsOutboundDownlink": True},
+        },
+        "routing": {"domainStrategy": "AsIs", "rules": rules},
+        "stats": {},
+    }
+
+
+def _auto(proxies):
+    members = []
+    for index, proxy in enumerate(proxies, 1):
+        member = dict(proxy)
+        member["tag"] = "bal-%d" % index
+        members.append(member)
+    rules = [{"type": "field", "network": "tcp,udp", "balancerTag": "balancer"}]
+    config = _base(AUTO_NAME, members + [DIRECT, BLOCK], rules)
+    config["routing"]["balancers"] = [{
+        "tag": "balancer",
+        "selector": ["bal-"],
+        "strategy": {"type": "leastPing"},
+        "fallbackTag": "bal-1",
+    }]
+    config["burstObservatory"] = {
+        "subjectSelector": ["bal-"],
+        "pingConfig": {
+            "destination": TEST_URL,
+            "connectivity": "",
+            "interval": "1m",
+            "sampling": 2,
+            "timeout": "5s",
+            "httpMethod": "HEAD",
+        },
+    }
+    return config
+
+
+def subscription(links):
+    proxies = []
+    names = set()
+    configs = []
+    for link in links:
+        for prefix, func in CONVERTERS:
+            if not link.startswith(prefix):
+                continue
+            proxy = func(link)
+            if not proxy or not _address(proxy):
+                continue
+            remark = _remark(link, proxy)
+            while remark in names:
+                remark = remark + "\u200b"
+            names.add(remark)
+            config = _base(
+                remark,
+                [proxy, DIRECT, BLOCK],
+                [{"type": "field", "network": "tcp,udp", "outboundTag": "proxy"}],
+            )
+            proxies.append(proxy)
+            configs.append(config)
+            break
+    if not proxies:
+        return ""
+    configs.append(_auto(proxies))
+    return json.dumps(configs, indent=2, ensure_ascii=False) + "\n"

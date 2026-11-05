@@ -205,6 +205,36 @@ class ClashTest(unittest.TestCase):
         self.assertEqual(clash.subscription(["vless://u@1.2.3.4:443?type=grpc"]), "")
 
 
+class HappTest(unittest.TestCase):
+    def test_auto_balancer(self):
+        import json
+        import happ
+        vless = ("vless://u@1.2.3.4:443?encryption=none&security=tls&type=ws"
+                 "&path=%2Fx&host=a.b&sni=a.b#Node")
+        hy2 = "hysteria2://p@5.6.7.8:443/?sni=a.b&obfs=salamander&obfs-password=q#Hy"
+        docs = json.loads(happ.subscription([vless, hy2]))
+        self.assertEqual(len(docs), 3)
+        auto = docs[-1]
+        self.assertEqual(auto["remarks"], "Авто")
+        self.assertEqual(auto["routing"]["balancers"][0]["strategy"]["type"], "leastPing")
+        self.assertEqual(auto["routing"]["rules"][0]["balancerTag"], "balancer")
+        self.assertIn("burstObservatory", auto)
+        self.assertEqual(docs[0]["routing"]["rules"][0]["outboundTag"], "proxy")
+
+    def test_hy2_obfs_mask(self):
+        import json
+        import happ
+        hy2 = "hysteria2://p@5.6.7.8:443/?sni=a.b&obfs=salamander&obfs-password=q#Hy"
+        docs = json.loads(happ.subscription([hy2]))
+        mask = docs[0]["outbounds"][0]["streamSettings"]["finalmask"]["udp"][0]
+        self.assertEqual(mask["type"], "salamander")
+        self.assertEqual(mask["settings"]["password"], "q")
+
+    def test_skip_unsupported(self):
+        import happ
+        self.assertEqual(happ.subscription(["vless://u@1.2.3.4:443?type=grpc"]), "")
+
+
 class DbTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

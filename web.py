@@ -1,10 +1,12 @@
 import base64
 import os
+import re
 import sqlite3
 
 from flask import Flask, Response, abort, request, send_file, send_from_directory
 
 import clash
+import happ
 import links
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -96,6 +98,13 @@ def _wants_clash():
     return any(name in ua for name in ("clash", "mihomo", "stash", "flclash"))
 
 
+def _wants_happ():
+    if request.args.get("format") == "json":
+        return True
+    ua = request.headers.get("User-Agent") or ""
+    return re.search(r"(?i)\bhapp\b", ua) is not None
+
+
 def _own(con, row, sub_id):
     return links.own_links(
         links.read_inbounds(con),
@@ -111,6 +120,13 @@ def _clash_response(con, row, sub_id):
     if not text:
         abort(404)
     return _plain(text, sub_id=sub_id, mimetype="text/yaml")
+
+
+def _happ_response(con, row, sub_id):
+    text = happ.subscription(_own(con, row, sub_id))
+    if not text:
+        abort(404)
+    return _plain(text, sub_id=sub_id, mimetype="application/json")
 
 
 @app.route("/")
@@ -135,6 +151,10 @@ def personal(sub_id):
             resp = _clash_response(con, row, sub_id)
             _record_hit(sub_id)
             return resp
+        if _wants_happ():
+            resp = _happ_response(con, row, sub_id)
+            _record_hit(sub_id)
+            return resp
         body = _own(con, row, sub_id)
         if not body:
             body = links.order(links.build_links(
@@ -155,6 +175,21 @@ def clash_sub(sub_id):
         if not row:
             abort(404)
         resp = _clash_response(con, row, sub_id)
+        _record_hit(sub_id)
+        return resp
+    finally:
+        con.close()
+
+
+@app.route("/s/<sub_id>/json")
+@app.route("/s/<sub_id>/happ")
+def happ_sub(sub_id):
+    con = _conn()
+    try:
+        row = _client_by_sub_id(con, sub_id)
+        if not row:
+            abort(404)
+        resp = _happ_response(con, row, sub_id)
         _record_hit(sub_id)
         return resp
     finally:
