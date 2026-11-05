@@ -117,7 +117,7 @@ def build_config():
     xhttp = sec.get("xhttp") or {}
     if xhttp.get("port"):
         inbounds.append({
-            "listen": "0.0.0.0",
+            "listen": "127.0.0.1",
             "port": int(xhttp["port"]),
             "protocol": "vless",
             "settings": {"clients": clients, "decryption": "none"},
