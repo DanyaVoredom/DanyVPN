@@ -1,0 +1,8 @@
+[Unit]
+Description=DanyVPN subscription key sync
+After=x-ui.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/DanyVPN
+ExecStart=/opt/DanyVPN/.venv/bin/python /opt/DanyVPN/gen_sub.py

@@ -37,6 +37,8 @@ FILE_SOURCES = {
     "unit-danyvpn-tgrelay": "/etc/systemd/system/danyvpn-tgrelay.service",
     "unit-danyvpn-backup": "/etc/systemd/system/danyvpn-backup.service",
     "unit-danyvpn-backup-timer": "/etc/systemd/system/danyvpn-backup.timer",
+    "unit-danyvpn-subgen": "/etc/systemd/system/danyvpn-subgen.service",
+    "unit-danyvpn-subgen-timer": "/etc/systemd/system/danyvpn-subgen.timer",
     "unit-web-env": "/etc/systemd/system/danyvpn-web.service.d/env.conf",
 }
 KEEP = 14
@@ -132,6 +134,14 @@ if BACKUP_REMOTE and created:
         )
         if r.returncode:
             raise RuntimeError(r.stderr.decode(errors="replace")[:200])
+        subprocess.run(
+            ["ssh"] + ssh_opts + [
+                host,
+                "find %s -maxdepth 1 -name 'offsite-*' -type f -mtime +%d -delete"
+                % (shlex.quote(remote_dir.rstrip("/")), KEEP),
+            ],
+            capture_output=True,
+        )
         os.remove(archive)
     except Exception as e:
         failed.append("offsite: %s" % e)

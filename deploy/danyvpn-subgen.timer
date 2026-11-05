@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic DanyVPN subscription sync
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1h
+Unit=danyvpn-subgen.service
+Persistent=true
+
+[Install]
+WantedBy=timers.target
