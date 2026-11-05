@@ -7,7 +7,7 @@ import uuid
 XUI_DB = "/etc/x-ui/x-ui.db"
 REALITY_PORT = 2094
 REALITY_FLOW = "xtls-rprx-vision"
-PUBLIC_PORTS = (2053, 2088, 2092, 2094)
+PUBLIC_PORTS = (2053, 2088, 2092, 2094, 2106)
 
 
 def _token(n=16):
@@ -29,7 +29,8 @@ def _find_client(con, tg_id):
 
 def _public_inbounds(con):
     return list(con.execute(
-        "select id, port from inbounds where port in (%s)" % ",".join(str(p) for p in PUBLIC_PORTS)
+        "select id, port from inbounds where enable=1 and port in (%s)"
+        % ",".join(str(p) for p in PUBLIC_PORTS)
     ))
 
 
@@ -110,7 +111,7 @@ def ensure_sub_id(tg_id):
             con.execute("update clients set sub_id=? where id=?", (sub_id, row["id"]))
             con.commit()
             return sub_id, True
-        client_id, sub_id, _ = _insert_client(con, tg_id)
+        _, sub_id, _ = _insert_client(con, tg_id)
         con.commit()
         _restart_xui()
         return sub_id, True

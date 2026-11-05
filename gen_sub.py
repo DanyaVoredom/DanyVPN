@@ -31,7 +31,7 @@ def _gen_pair():
 
 def _sync_enc(inbounds, enc):
     changed = False
-    con = sqlite3.connect(XUI_DB)
+    con = sqlite3.connect(XUI_DB, timeout=30)
     try:
         for port in (2088, 2091):
             info = inbounds.get(port)
@@ -67,21 +67,26 @@ def _write(path, text):
 
 def main():
     enc = links.load_enc()
-    con = sqlite3.connect("file:%s?mode=ro" % XUI_DB, uri=True)
+    con = sqlite3.connect("file:%s?mode=ro" % XUI_DB, uri=True, timeout=30)
     con.row_factory = sqlite3.Row
     try:
         inbounds = links.read_inbounds(con)
     finally:
         con.close()
 
-    _sync_enc(inbounds, enc)
+    try:
+        if _sync_enc(inbounds, enc):
+            subs._restart_xui()
+    except Exception as e:
+        print("vlessenc sync failed: %s" % e)
     added = subs.sync_all_inbounds()
 
-    expired = links.expired_lines()
-    _write(SUB_TXT, "\n".join(expired) + "\n")
-    _write(SUB_B64, base64.b64encode(("\n".join(expired) + "\n").encode("utf-8")).decode("ascii"))
-    _write(GAME_TXT, "\n".join(expired) + "\n")
-    _write(GAME_B64, base64.b64encode(("\n".join(expired) + "\n").encode("utf-8")).decode("ascii"))
+    expired = "\n".join(links.expired_lines()) + "\n"
+    encoded = base64.b64encode(expired.encode("utf-8")).decode("ascii")
+    _write(SUB_TXT, expired)
+    _write(SUB_B64, encoded)
+    _write(GAME_TXT, expired)
+    _write(GAME_B64, encoded)
     print("client_inbounds synced: %d" % added)
     print("public sub -> expired stub")
     return 0

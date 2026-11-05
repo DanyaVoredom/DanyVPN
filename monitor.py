@@ -5,16 +5,15 @@ import shutil
 import socket
 import sqlite3
 import ssl
-import struct
 import subprocess
 import tempfile
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 XUI_DB = "/etc/x-ui/x-ui.db"
 STATE_FILE = "/opt/DanyVPN/data/monitor_state.json"
-SUB_FILE = "/var/www/xray-sub/sub.txt"
 SUB_MIN_ENTRIES = 3
 RU_HOST = "root@10.10.10.1"
 RU_KEY = "/root/.ssh/id_suicide"
@@ -104,8 +103,16 @@ def _run(cmd):
         return 1, str(e)
 
 
+def _map(func, items, workers=12):
+    items = list(items)
+    if not items:
+        return []
+    with ThreadPoolExecutor(max_workers=min(workers, len(items))) as pool:
+        return list(pool.map(func, items))
+
+
 def _service_ok(name):
-    rc, out = _run(["systemctl", "is-active", name])
+    _, out = _run(["systemctl", "is-active", name])
     return out == "active"
 
 
@@ -126,9 +133,10 @@ def _tcp_ok(port):
         s.close()
 
 
-def _udp_ok(port):
-    rc, out = _run(["ss", "-ulpn"])
-    return (":%d " % port) in out or (":%d\t" % port) in out
+def _udp_ok(port, listing=None):
+    if listing is None:
+        _, listing = _run(["ss", "-ulpn"])
+    return (":%d " % port) in listing or (":%d\t" % port) in listing
 
 
 def _http_ok(url):
@@ -157,23 +165,22 @@ def _sub_entries():
             text = base64.b64decode(raw).decode()
             return len([line for line in text.splitlines() if "://" in line])
     except Exception:
-        pass
-    try:
-        with open(SUB_FILE) as f:
-            return len([l for l in f.read().splitlines() if l.strip()])
-    except Exception:
         return 0
+    return 0
 
 
 def _traffic():
     rows = []
+    con = None
     try:
         con = sqlite3.connect("file:%s?mode=ro" % XUI_DB, uri=True)
         for r in con.execute("select port, up, down from inbounds where remark like 'danyvpn%' order by port"):
             rows.append((r[0], int(r[1] or 0), int(r[2] or 0)))
-        con.close()
     except Exception:
         pass
+    finally:
+        if con:
+            con.close()
     return rows
 
 
@@ -277,34 +284,42 @@ def _exit_checks():
             inbound["port"] = port + offset
         fd, path = tempfile.mkstemp(suffix=".json")
         os.close(fd)
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, ensure_ascii=False)
-        proc = subprocess.Popen([XRAY, "run", "-config", path],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc = None
         try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(cfg, f, ensure_ascii=False)
+            proc = subprocess.Popen([XRAY, "run", "-config", path],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if not _wait_port(port):
                 state[key] = False
                 problems.append("выход %s: xray не запустился" % label)
-                continue
-            r = subprocess.run(
-                ["curl", "-s", "-m", "15", "--socks5-hostname", "127.0.0.1:%d" % port,
-                 "https://api.ipify.org"],
-                capture_output=True, text=True, timeout=20,
-            )
-            ip = r.stdout.strip()
-            state[key] = ip == expected
-            if ip != expected:
-                problems.append("выход %s: %s вместо %s" % (label, ip or "нет ответа", expected))
+            else:
+                r = subprocess.run(
+                    ["curl", "-s", "-m", "15", "--socks5-hostname", "127.0.0.1:%d" % port,
+                     "https://api.ipify.org"],
+                    capture_output=True, text=True, timeout=20,
+                )
+                ip = r.stdout.strip()
+                state[key] = ip == expected
+                if ip != expected:
+                    problems.append("выход %s: %s вместо %s" % (label, ip or "нет ответа", expected))
         except Exception as exc:
             state[key] = False
             problems.append("выход %s: %s" % (label, exc))
         finally:
-            proc.terminate()
+            if proc:
+                try:
+                    proc.terminate()
+                    proc.wait(5)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
             try:
-                proc.wait(5)
-            except Exception:
-                proc.kill()
-            os.unlink(path)
+                os.unlink(path)
+            except OSError:
+                pass
     return state, problems
 
 
@@ -329,32 +344,37 @@ def gather():
     state.update(ru_state)
     problems.extend(ru_problems)
 
-    for name, label in SERVICES.items():
-        ok = _service_ok(name)
+    service_items = list(SERVICES.items())
+    for (name, label), ok in zip(
+            service_items, _map(lambda item: _service_ok(item[0]), service_items)):
         state["svc:" + name] = ok
         if not ok:
             problems.append("сервис: " + label)
 
-    for name, label in CONTAINERS.items():
-        ok = _container_ok(name)
+    container_items = list(CONTAINERS.items())
+    for (name, label), ok in zip(
+            container_items, _map(lambda item: _container_ok(item[0]), container_items)):
         state["ctr:" + name] = ok
         if not ok:
             problems.append("контейнер: " + label)
 
-    for port, label in TCP_PORTS.items():
-        ok = _tcp_ok(port)
+    tcp_items = list(TCP_PORTS.items())
+    for (port, label), ok in zip(
+            tcp_items, _map(lambda item: _tcp_ok(item[0]), tcp_items)):
         state["tcp:%d" % port] = ok
         if not ok:
             problems.append("порт %d (%s)" % (port, label))
 
+    udp_listing = _run(["ss", "-ulpn"])[1]
     for port, label in UDP_PORTS.items():
-        ok = _udp_ok(port)
+        ok = _udp_ok(port, udp_listing)
         state["udp:%d" % port] = ok
         if not ok:
             problems.append("udp %d (%s)" % (port, label))
 
-    for label, url in HTTP_CHECKS.items():
-        ok = _http_ok(url)
+    http_items = list(HTTP_CHECKS.items())
+    for (label, url), ok in zip(
+            http_items, _map(lambda item: _http_ok(item[1]), http_items)):
         state["http:" + label] = ok
         if not ok:
             problems.append("проверка: " + label)

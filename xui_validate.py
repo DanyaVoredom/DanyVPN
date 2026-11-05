@@ -1,8 +1,9 @@
 import json
 import sqlite3
 
+from subs import PUBLIC_PORTS
+
 XUI_DB = "/etc/x-ui/x-ui.db"
-PUBLIC_PORTS = (2053, 2088, 2091, 2093, 2094, 2089, 2090, 2092)
 
 
 def _conn():
@@ -15,12 +16,13 @@ def validate():
     problems = []
     con = _conn()
     try:
-        ports = {r["port"]: r["id"] for r in con.execute("select id, port from inbounds")}
+        ports = {r["port"]: r["id"] for r in con.execute(
+            "select id, port from inbounds where enable=1")}
         for p in PUBLIC_PORTS:
             if p not in ports:
                 problems.append("нет inbound на порту %d" % p)
 
-        for port in (2088, 2091):
+        for port in (2088,):
             if port not in ports:
                 continue
             row = con.execute("select settings from inbounds where port=?", (port,)).fetchone()

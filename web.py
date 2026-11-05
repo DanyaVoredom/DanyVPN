@@ -71,25 +71,29 @@ def _traffic_for_sub(con, sub_id):
     return up, down, total, expire
 
 
-def _plain(body, sub_id=None, mimetype="text/plain"):
+def _plain(body, sub_id=None, mimetype="text/plain", con=None):
     resp = Response(body, mimetype=mimetype)
     resp.headers["Cache-Control"] = "no-store"
     resp.headers["Profile-Update-Interval"] = "1"
     up = down = total = expire = 0
     if sub_id:
-        con = _conn()
+        own = con is None
+        if own:
+            con = _conn()
         try:
             up, down, total, expire = _traffic_for_sub(con, sub_id)
         finally:
-            con.close()
+            if own:
+                con.close()
     resp.headers["Subscription-Userinfo"] = (
         "upload=%d; download=%d; total=%d; expire=%d" % (up, down, total, expire)
     )
     return resp
 
 
-def _b64(text, sub_id=None):
-    return _plain(base64.b64encode(text.encode("utf-8")).decode("ascii"), sub_id=sub_id)
+def _b64(text, sub_id=None, con=None):
+    return _plain(base64.b64encode(text.encode("utf-8")).decode("ascii"),
+                  sub_id=sub_id, con=con)
 
 
 def _wants_clash():
@@ -120,14 +124,14 @@ def _clash_response(con, row, sub_id):
     text = clash.subscription(_own(con, row, sub_id))
     if not text:
         abort(404)
-    return _plain(text, sub_id=sub_id, mimetype="text/yaml")
+    return _plain(text, sub_id=sub_id, mimetype="text/yaml", con=con)
 
 
 def _happ_response(con, row, sub_id):
     text = happ.subscription(_own(con, row, sub_id))
     if not text:
         abort(404)
-    return _plain(text, sub_id=sub_id, mimetype="application/json")
+    return _plain(text, sub_id=sub_id, mimetype="application/json", con=con)
 
 
 @app.route("/")
@@ -164,7 +168,7 @@ def personal(sub_id):
     finally:
         con.close()
     _record_hit(sub_id)
-    return _b64("\n".join(body) + "\n", sub_id=sub_id)
+    return _b64("\n".join(body) + "\n", sub_id=sub_id, con=con)
 
 
 @app.route("/s/<sub_id>/clash")

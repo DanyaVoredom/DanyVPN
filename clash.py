@@ -34,7 +34,7 @@ def _dump(obj, indent=0):
                 prefix = pad + ("- " if first else "  ")
                 if isinstance(value, (dict, list)):
                     lines.append("%s%s:" % (prefix, key))
-                    lines.extend(_dump(value, indent + (2 if first else 2)))
+                    lines.extend(_dump(value, indent + 2))
                 else:
                     lines.append("%s%s: %s" % (prefix, key, _scalar(value)))
                 first = False
@@ -60,8 +60,7 @@ def _ws_opts(query):
 def _vless(link):
     u = urllib.parse.urlsplit(link)
     q = dict(urllib.parse.parse_qsl(u.query))
-    if (q.get("encryption") or "none") not in ("", "none"):
-        return None
+    encryption = q.get("encryption") or "none"
     network = (q.get("type") or "tcp").lower()
     if network not in ("tcp", "ws", "xhttp"):
         return None
@@ -73,6 +72,8 @@ def _vless(link):
         "uuid": urllib.parse.unquote(u.username or ""),
         "udp": True,
     }
+    if encryption not in ("", "none"):
+        proxy["encryption"] = encryption
     security = (q.get("security") or "").lower()
     sni = q.get("sni") or q.get("host")
     if security == "tls":

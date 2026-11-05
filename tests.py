@@ -111,6 +111,10 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(self.monitor.label_of("ru:tcp:2101"), "RU порт 2101 (вход RU)")
         self.assertEqual(self.monitor.label_of("disk"), "диск")
 
+    def test_udp_listing(self):
+        self.assertTrue(self.monitor._udp_ok(2097, "UNCONN 0 0 0.0.0.0:2097 0.0.0.0:*"))
+        self.assertFalse(self.monitor._udp_ok(2097, "UNCONN 0 0 0.0.0.0:2096 0.0.0.0:*"))
+
     def test_state_roundtrip(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
@@ -284,6 +288,25 @@ class LinksTest(unittest.TestCase):
         self.assertIn("%F0%9F%87%A9%F0%9F%87%AA", link)
         self.assertIsNone(self.links._hysteria2(2098))
 
+    def test_read_inbounds_skips_disabled(self):
+        import sqlite3
+        con = sqlite3.connect(":memory:")
+        con.row_factory = sqlite3.Row
+        con.execute(
+            "create table inbounds (id integer, port integer, protocol text, remark text, "
+            "stream_settings text, settings text, enable integer)")
+        con.execute("insert into inbounds values (1,2088,'vless','on','{}','{}',1)")
+        con.execute("insert into inbounds values (2,2053,'vmess','off','{}','{}',0)")
+        try:
+            got = self.links.read_inbounds(con)
+        finally:
+            con.close()
+        self.assertEqual(list(got), [2088])
+
+    def test_public_ports_include_xhttp(self):
+        import subs
+        self.assertIn(2106, subs.PUBLIC_PORTS)
+
     def test_reality_default_flow(self):
         inbounds = {
             2094: {"stream": {"realitySettings": {
@@ -330,6 +353,13 @@ class ClashTest(unittest.TestCase):
         self.assertEqual(proxy["xhttp-opts"]["path"], "/xh")
         self.assertEqual(proxy["xhttp-opts"]["mode"], "packet-up")
         self.assertEqual(proxy["alpn"], ["h2"])
+
+    def test_encryption(self):
+        import clash
+        link = ("vless://u@1.2.3.4:443?encryption=mlkem-test&security=tls"
+                "&type=ws&path=%2Fx&host=a.b&sni=a.b#X")
+        proxy = clash.proxies([link])[0]
+        self.assertEqual(proxy["encryption"], "mlkem-test")
 
     def test_skip_unsupported(self):
         import clash
@@ -382,6 +412,13 @@ class HappTest(unittest.TestCase):
         mask = doc["outbounds"][0]["streamSettings"]["finalmask"]["udp"][0]
         self.assertEqual(mask["type"], "salamander")
         self.assertEqual(mask["settings"]["password"], "q")
+
+    def test_encryption(self):
+        import happ
+        link = ("vless://u@1.2.3.4:443?encryption=mlkem-test&security=tls"
+                "&type=ws&path=%2Fx&host=a.b&sni=a.b#X")
+        proxy = happ._vless(link)
+        self.assertEqual(proxy["settings"]["encryption"], "mlkem-test")
 
     def test_skip_unsupported(self):
         import happ
@@ -452,6 +489,18 @@ class DbTest(unittest.TestCase):
             self.assertEqual(len(rows), 1)
             await self.db.mark_paid(pid)
             self.assertEqual(await self.db.pending_crypto_payments(), [])
+        asyncio.run(run())
+
+    def test_pending_crypto_age(self):
+        async def run():
+            import sqlite3
+            pid = await self.db.add_payment(9, 1, "crypto", "pending", "old")
+            con = sqlite3.connect(config.DB_PATH)
+            con.execute("update payments set created_at=created_at-7200 where id=?", (pid,))
+            con.commit()
+            con.close()
+            self.assertEqual(await self.db.pending_crypto_payments(max_age=3600), [])
+            self.assertEqual(len(await self.db.pending_crypto_payments()), 1)
         asyncio.run(run())
 
     def test_users_helpers(self):

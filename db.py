@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS payments (
     paid_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_payments_ext ON payments(external_id);
+CREATE INDEX IF NOT EXISTS idx_payments_status_method ON payments(status, method);
 CREATE TABLE IF NOT EXISTS support (
     msg_id INTEGER PRIMARY KEY,
     tg_id INTEGER NOT NULL,
@@ -30,6 +31,7 @@ CREATE TABLE IF NOT EXISTS support (
     created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_support_tg ON support(tg_id, answered);
+CREATE INDEX IF NOT EXISTS idx_support_open ON support(answered, created_at);
 CREATE TABLE IF NOT EXISTS pending_donate (
     tg_id INTEGER PRIMARY KEY,
     amount TEXT NOT NULL,
@@ -45,6 +47,7 @@ CREATE TABLE IF NOT EXISTS sub_hits (
     created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sub_hits_sub ON sub_hits(sub_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_users_created ON users(created_at);
 """
 
 
@@ -102,10 +105,15 @@ async def mark_paid(pid):
         await db.commit()
 
 
-async def pending_crypto_payments():
+async def pending_crypto_payments(max_age=0):
+    query = "SELECT * FROM payments WHERE status='pending' AND method='crypto'"
+    params = []
+    if max_age:
+        query += " AND created_at >= ?"
+        params.append(_now() - int(max_age))
     async with aiosqlite.connect(config.DB_PATH) as db:
         db.row_factory = aiosqlite.Row
-        cur = await db.execute("SELECT * FROM payments WHERE status='pending' AND method='crypto'")
+        cur = await db.execute(query, params)
         return [dict(r) for r in await cur.fetchall()]
 
 

@@ -98,8 +98,9 @@ def _support_allowed(tg_id):
     return True
 
 
-async def sub_text(tg_id):
-    sub_id, _ = await asyncio.to_thread(subs.ensure_sub_id, tg_id)
+async def sub_text(tg_id, sub_id=None):
+    if sub_id is None:
+        sub_id, _ = await asyncio.to_thread(subs.ensure_sub_id, tg_id)
     url = "%s/s/%s" % (config.SUB_BASE_URL, sub_id)
     text = (
         f"VPN подписка:\n{url}\n"
@@ -112,9 +113,10 @@ async def sub_text(tg_id):
     return text
 
 
-def sub_qr(tg_id):
+def sub_qr(tg_id, sub_id=None):
     import qrcode
-    sub_id, _ = subs.ensure_sub_id(tg_id)
+    if sub_id is None:
+        sub_id, _ = subs.ensure_sub_id(tg_id)
     url = "%s/s/%s" % (config.SUB_BASE_URL, sub_id)
     img = qrcode.make(url)
     buf = io.BytesIO()
@@ -124,22 +126,22 @@ def sub_qr(tg_id):
 
 
 async def _ensure_sub(tg_id):
-    sub_id = await asyncio.to_thread(subs.ensure_sub_id, tg_id)
+    sub_id, _ = await asyncio.to_thread(subs.ensure_sub_id, tg_id)
     url = "%s/s/%s" % (config.SUB_BASE_URL, sub_id)
     user = await db.get_user(tg_id)
     if not user or user.get("sub_url") != url:
         await db.save_user(tg_id, url)
-        return {"sub_url": url, "sub_given_at": int(time.time())}, True
-    return user, False
+        return {"sub_url": url, "sub_given_at": int(time.time())}, True, sub_id
+    return user, False, sub_id
 
 
 @dp.message(CommandStart())
 async def cmd_start(m: Message):
-    await db.init()
-    user, fresh = await _ensure_sub(m.from_user.id)
+    _, fresh, sub_id = await _ensure_sub(m.from_user.id)
     await _send_menu(m, MENU_TEXT)
     if fresh:
-        await m.answer(await sub_text(m.from_user.id), reply_markup=kb.sub_kb(bool(config.MTG_DOMAIN)))
+        await m.answer(await sub_text(m.from_user.id, sub_id),
+                       reply_markup=kb.sub_kb(bool(config.MTG_DOMAIN)))
 
 
 async def _send_menu(m, text):
@@ -237,10 +239,11 @@ async def cmd_help(m: Message):
 @dp.message(F.text == "Получить VPN")
 @dp.message(Command("vpn"))
 async def cmd_vpn(m: Message):
-    user, fresh = await _ensure_sub(m.from_user.id)
-    await m.answer(await sub_text(m.from_user.id), reply_markup=kb.sub_kb(bool(config.MTG_DOMAIN)))
+    _, _, sub_id = await _ensure_sub(m.from_user.id)
+    await m.answer(await sub_text(m.from_user.id, sub_id),
+                   reply_markup=kb.sub_kb(bool(config.MTG_DOMAIN)))
     try:
-        buf = await asyncio.to_thread(sub_qr, m.from_user.id)
+        buf = await asyncio.to_thread(sub_qr, m.from_user.id, sub_id)
         await m.answer_photo(BufferedInputFile(buf.read(), filename="sub.png"), caption="QR подписки")
     except Exception as e:
         logger.warning("qr vpn: %s", e)
@@ -249,10 +252,11 @@ async def cmd_vpn(m: Message):
 @dp.message(F.text == "Моя подписка")
 @dp.message(Command("sub"))
 async def cmd_sub(m: Message):
-    user, fresh = await _ensure_sub(m.from_user.id)
-    await m.answer(await sub_text(m.from_user.id), reply_markup=kb.sub_kb(bool(config.MTG_DOMAIN)))
+    _, _, sub_id = await _ensure_sub(m.from_user.id)
+    await m.answer(await sub_text(m.from_user.id, sub_id),
+                   reply_markup=kb.sub_kb(bool(config.MTG_DOMAIN)))
     try:
-        buf = await asyncio.to_thread(sub_qr, m.from_user.id)
+        buf = await asyncio.to_thread(sub_qr, m.from_user.id, sub_id)
         await m.answer_photo(BufferedInputFile(buf.read(), filename="sub.png"), caption="QR подписки")
     except Exception as e:
         logger.warning("qr sub: %s", e)
@@ -746,15 +750,21 @@ async def on_media(m: Message):
 async def crypto_loop():
     while True:
         try:
-            rows = await db.pending_crypto_payments()
+            rows = await db.pending_crypto_payments(max_age=7200)
             if rows:
                 ids = [r["external_id"] for r in rows if r["external_id"]]
                 paid = await cryptopay.get_paid(ids)
                 paid_ids = {str(i["invoice_id"]) for i in paid}
                 for r in rows:
                     if str(r["external_id"]) in paid_ids:
-                        await db.mark_paid(r["id"])
-                        await bot.send_message(r["tg_id"], f"Спасибо, пожертвование {r['amount']} {config.CRYPTOBOT_ASSET} получено.")
+                        try:
+                            await db.mark_paid(r["id"])
+                            await bot.send_message(
+                                r["tg_id"],
+                                f"Спасибо, пожертвование {r['amount']} {config.CRYPTOBOT_ASSET} получено.",
+                            )
+                        except Exception as e:
+                            logger.warning("crypto notify %s: %s", r["id"], e)
         except Exception as e:
             logger.warning("crypto loop: %s", e)
         await asyncio.sleep(30)

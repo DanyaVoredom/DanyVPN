@@ -11,6 +11,7 @@ DB = "/etc/x-ui/x-ui.db"
 REMOTE_DIR = "/opt/ru-reality"
 REMOTE_CONF = REMOTE_DIR + "/config.json"
 REMOTE_UNIT = "/etc/systemd/system/danyvpn-ru-reality.service"
+XRAY = "/usr/local/x-ui/bin/xray-linux-amd64"
 CADDY_DIR = "/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/vpn.yukino.my"
 CERT_DIR = "/etc/sing-box/caddy"
 CERT_FILES = ("vpn.yukino.my.crt", "vpn.yukino.my.key")
@@ -175,9 +176,18 @@ def main():
     conf_changed = cur_conf != conf
     unit_changed = cur_unit != unit
     if conf_changed:
-        r = remote("mkdir -p %s && cat > %s" % (REMOTE_DIR, REMOTE_CONF), conf)
+        new_conf = REMOTE_CONF + ".new"
+        r = remote("mkdir -p %s && cat > %s" % (REMOTE_DIR, new_conf), conf)
         if r.returncode:
             print("write config failed: %s" % r.stderr.strip())
+            return 1
+        r = remote("%s -test -config %s" % (XRAY, new_conf))
+        if r.returncode:
+            print("config test failed: %s" % r.stderr.strip())
+            return 1
+        r = remote("mv %s %s" % (new_conf, REMOTE_CONF))
+        if r.returncode:
+            print("replace config failed: %s" % r.stderr.strip())
             return 1
     if unit_changed:
         r = remote("cat > %s" % REMOTE_UNIT, unit)

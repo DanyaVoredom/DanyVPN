@@ -38,8 +38,7 @@ def _tls(query, host):
 def _vless(link):
     u = urllib.parse.urlsplit(link)
     q = _query(link)
-    if (q.get("encryption") or "none") not in ("", "none"):
-        return None
+    encryption = q.get("encryption") or "none"
     network = (q.get("type") or "tcp").lower()
     if network not in ("tcp", "ws", "xhttp"):
         return None
@@ -74,7 +73,7 @@ def _vless(link):
         "address": u.hostname,
         "port": u.port or 443,
         "id": urllib.parse.unquote(u.username or ""),
-        "encryption": "none",
+        "encryption": encryption,
         "level": 8,
     }
     if q.get("flow"):

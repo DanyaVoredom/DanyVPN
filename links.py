@@ -19,6 +19,7 @@ RU_REALITY_FILE = os.path.join(BASE_DIR, "ru_reality.json")
 RU_HY2_FILE = os.path.join(BASE_DIR, "ru_hy2.json")
 REALITY_FLOW = "xtls-rprx-vision"
 _ADDR = {"ts": 0.0, "ip": ""}
+_MISSING = object()
 
 
 def _vpn_addr():
@@ -31,8 +32,36 @@ def _vpn_addr():
             _ADDR["ts"] = now
             return _ADDR["ip"]
     except Exception:
-        pass
+        _ADDR["ip"] = SERVER_HOST
+        _ADDR["ts"] = now
     return SERVER_HOST
+
+
+def _load_ru():
+    try:
+        with open(RU_REALITY_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def _load_hy2():
+    try:
+        with open(RU_HY2_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _load_singbox():
+    try:
+        with open(SINGBOX) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
 
 LABELS = {
     2053: "\U0001F1E9\U0001F1EA VMess",
@@ -58,7 +87,8 @@ def load_enc():
 
 def read_inbounds(conn):
     out = {}
-    for r in conn.execute("select id,port,protocol,remark,stream_settings,settings from inbounds"):
+    for r in conn.execute(
+            "select id,port,protocol,remark,stream_settings,settings from inbounds where enable=1"):
         try:
             stream = json.loads(r["stream_settings"] or "{}")
         except Exception:
@@ -144,16 +174,20 @@ def _vless_reality_at(host, port, uuid, stream, flow="", label=None):
     return "vless://%s@%s:%d?%s#%s" % (uuid, host, port, q, urllib.parse.quote(text))
 
 
-def _ru_links(uuid):
-    try:
-        with open(RU_REALITY_FILE, encoding="utf-8") as f:
-            item = json.load(f)
-    except Exception:
+def _ru_links(uuid, item=_MISSING):
+    if item is _MISSING:
+        item = _load_ru()
+    if not uuid or not item:
         return []
-    if not uuid or not item.get("port"):
+    try:
+        main_port = int(item.get("port") or 0)
+    except (TypeError, ValueError):
+        return []
+    if not main_port:
         return []
     sni = item.get("sni") or ""
-    if item.get("mode") == "ws":
+    mode = item.get("mode")
+    if mode == "ws":
         if not sni:
             return []
         params = {
@@ -171,13 +205,16 @@ def _ru_links(uuid):
     host = item.get("host") or RU_HOST
     base_label = item.get("label") or "\U0001F1F7\U0001F1FA \u0421\u0435\u0440\u0432\u0435\u0440"
     if item.get("alt_port"):
-        entries = [(int(item["alt_port"]), item.get("alt_label") or base_label)]
+        try:
+            entries = [(int(item["alt_port"]), item.get("alt_label") or base_label)]
+        except (TypeError, ValueError):
+            return []
     else:
-        entries = [(int(item["port"]), base_label)]
+        entries = [(main_port, base_label)]
     out = []
     for port, label in entries:
         entry = dict(params)
-        if item.get("mode") == "ws" and port != int(item["port"]):
+        if mode == "ws" and port != main_port:
             entry["alpn"] = "http/1.1"
         q = urllib.parse.urlencode(entry, quote_via=urllib.parse.quote, safe="")
         out.append("vless://%s@%s:%d?%s#%s" % (uuid, host, port, q, urllib.parse.quote(label)))
@@ -196,11 +233,10 @@ RU_GAME_LABELS = {
 }
 
 
-def _ru_reality_link(uuid):
-    try:
-        with open(RU_REALITY_FILE, encoding="utf-8") as f:
-            item = json.load(f)
-    except Exception:
+def _ru_reality_link(uuid, item=_MISSING):
+    if item is _MISSING:
+        item = _load_ru()
+    if not item:
         return []
     sec = item.get("reality") or {}
     if not uuid or not sec.get("port") or not sec.get("public_key"):
@@ -218,11 +254,10 @@ def _ru_reality_link(uuid):
         uuid, host, int(sec["port"]), q, urllib.parse.quote(label))]
 
 
-def _ru_xhttp_link(uuid):
-    try:
-        with open(RU_REALITY_FILE, encoding="utf-8") as f:
-            item = json.load(f)
-    except Exception:
+def _ru_xhttp_link(uuid, item=_MISSING):
+    if item is _MISSING:
+        item = _load_ru()
+    if not item:
         return []
     sec = item.get("xhttp") or {}
     if not uuid or not sec.get("port"):
@@ -239,11 +274,10 @@ def _ru_xhttp_link(uuid):
     return ["vless://%s@%s:443?%s#%s" % (uuid, host, q, urllib.parse.quote(label))]
 
 
-def _ru_game_links(uuid):
-    try:
-        with open(RU_REALITY_FILE, encoding="utf-8") as f:
-            item = json.load(f)
-    except Exception:
+def _ru_game_links(uuid, item=_MISSING):
+    if item is _MISSING:
+        item = _load_ru()
+    if not item:
         return []
     games = item.get("games") or []
     if not uuid or not games:
@@ -285,11 +319,10 @@ def _ru_game_links(uuid):
     return out
 
 
-def _ru_hy2_links():
-    try:
-        with open(RU_HY2_FILE, encoding="utf-8") as f:
-            items = json.load(f)
-    except Exception:
+def _ru_hy2_links(items=_MISSING):
+    if items is _MISSING:
+        items = _load_hy2()
+    if not items:
         return []
     out = []
     for item in items:
@@ -329,21 +362,23 @@ def _ru_hy2_links():
 
 
 def own_links(inbounds, enc, uuid, flow="", allow=None):
-    built = build_links(inbounds, enc, uuid, flow=flow, allow=allow)
+    ru = _load_ru()
+    hy2 = _load_hy2()
+    singbox = _load_singbox()
+    built = build_links(inbounds, enc, uuid, flow=flow, allow=allow, singbox=singbox)
     out = order(built)
-    out.extend(_ru_reality_link(uuid))
-    out.extend(_ru_xhttp_link(uuid))
-    out.extend(_ru_links(uuid))
-    out.extend(_ru_game_links(uuid))
-    out.extend(_ru_hy2_links())
+    out.extend(_ru_reality_link(uuid, ru))
+    out.extend(_ru_xhttp_link(uuid, ru))
+    out.extend(_ru_links(uuid, ru))
+    out.extend(_ru_game_links(uuid, ru))
+    out.extend(_ru_hy2_links(hy2))
     return out
 
 
-def _hysteria2(port):
-    try:
-        with open(SINGBOX) as f:
-            cfg = json.load(f)
-    except Exception:
+def _hysteria2(port, cfg=_MISSING):
+    if cfg is _MISSING:
+        cfg = _load_singbox()
+    if not cfg:
         return None
     for inb in cfg.get("inbounds") or []:
         if inb.get("listen_port") != port or inb.get("type") != "hysteria2":
@@ -368,11 +403,10 @@ def _hysteria2(port):
 
 
 
-def _tuic(port):
-    try:
-        with open(SINGBOX) as f:
-            cfg = json.load(f)
-    except Exception:
+def _tuic(port, cfg=_MISSING):
+    if cfg is _MISSING:
+        cfg = _load_singbox()
+    if not cfg:
         return None
     for inb in cfg.get("inbounds") or []:
         if inb.get("listen_port") != port or inb.get("type") != "tuic":
@@ -390,7 +424,9 @@ def _tuic(port):
         return "tuic://%s:%s@%s:%d?%s#%s" % (u.get("uuid"), u.get("password"), ORIGIN_HOST, port, q, label)
     return None
 
-def build_links(inbounds, enc, uuid, flow="", allow=None):
+def build_links(inbounds, enc, uuid, flow="", allow=None, singbox=_MISSING):
+    if singbox is _MISSING:
+        singbox = _load_singbox()
     links = {}
     if 2053 in inbounds and uuid and (allow is None or 2053 in allow):
         links[2053] = _vmess(2053, uuid, inbounds[2053]["stream"], tls_name=TLS_NAME, out_port=443)
@@ -406,10 +442,10 @@ def build_links(inbounds, enc, uuid, flow="", allow=None):
         links[2106] = _vless_xhttp(2106, uuid, inbounds[2106]["stream"], TLS_NAME,
                                    out_port=443)
     if links:
-        h = _hysteria2(2097)
+        h = _hysteria2(2097, singbox)
         if h:
             links[2097] = h
-        t = _tuic(2096)
+        t = _tuic(2096, singbox)
         if t:
             links[2096] = t
     for p in DROP_PORTS:
