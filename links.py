@@ -290,7 +290,8 @@ def own_links(inbounds, enc, uuid, flow="", allow=None):
 
 def _hysteria2(port):
     try:
-        cfg = json.load(open(SINGBOX))
+        with open(SINGBOX) as f:
+            cfg = json.load(f)
     except Exception:
         return None
     for inb in cfg.get("inbounds") or []:
@@ -318,7 +319,8 @@ def _hysteria2(port):
 
 def _tuic(port):
     try:
-        cfg = json.load(open(SINGBOX))
+        with open(SINGBOX) as f:
+            cfg = json.load(f)
     except Exception:
         return None
     for inb in cfg.get("inbounds") or []:

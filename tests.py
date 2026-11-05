@@ -122,12 +122,15 @@ class LinksTest(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self._ru = links.RU_REALITY_FILE
         self._hy2 = links.RU_HY2_FILE
+        self._singbox = links.SINGBOX
         links.RU_REALITY_FILE = os.path.join(self.tmp, "ru_reality.json")
         links.RU_HY2_FILE = os.path.join(self.tmp, "ru_hy2.json")
+        links.SINGBOX = os.path.join(self.tmp, "sing-box.json")
 
     def tearDown(self):
         self.links.RU_REALITY_FILE = self._ru
         self.links.RU_HY2_FILE = self._hy2
+        self.links.SINGBOX = self._singbox
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _write_ru(self, item):
@@ -188,6 +191,22 @@ class LinksTest(unittest.TestCase):
             }}},
         }
         self.assertEqual(self.links.own_links(inbounds, {}, "uuid-1", allow={2088}), [])
+
+    def test_hy2_from_singbox(self):
+        import json
+        with open(self.links.SINGBOX, "w", encoding="utf-8") as f:
+            json.dump({"inbounds": [{
+                "type": "hysteria2", "listen_port": 2097,
+                "users": [{"password": "p"}],
+                "obfs": {"type": "salamander", "password": "o"},
+                "tls": {"server_name": "game.example"},
+            }]}, f)
+        link = self.links._hysteria2(2097)
+        self.assertTrue(link.startswith("hysteria2://p@37.114.46.113:2097/?"))
+        self.assertIn("sni=game.example", link)
+        self.assertIn("obfs-password=o", link)
+        self.assertIn("%F0%9F%87%A9%F0%9F%87%AA", link)
+        self.assertIsNone(self.links._hysteria2(2098))
 
     def test_reality_default_flow(self):
         inbounds = {

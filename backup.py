@@ -18,7 +18,6 @@ FILE_SOURCES = {
     "caddyfile": "/etc/caddy/Caddyfile",
     "unit-danyvpn": "/etc/systemd/system/danyvpn.service",
     "unit-danyvpn-web": "/etc/systemd/system/danyvpn-web.service",
-    "unit-danyvpn-tunnel": "/etc/systemd/system/danyvpn-tunnel.service",
     "unit-danyvpn-autoreload": "/etc/systemd/system/danyvpn-autoreload.service",
     "unit-danyvpn-autoreload-timer": "/etc/systemd/system/danyvpn-autoreload.timer",
     "unit-web-env": "/etc/systemd/system/danyvpn-web.service.d/env.conf",

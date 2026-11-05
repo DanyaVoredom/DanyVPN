@@ -38,6 +38,7 @@ backup.py копирует базы danyvpn.db и x-ui.db в /opt/DanyVPN/backup
 - unbound: обычный DNS 37.114.46.113:53, DoT dns.37.114.46.113.sslip.io:853, DoH https://dns.37.114.46.113.sslip.io/dns-query, апстримы Cloudflare с фоллбеком на Google и Яндекс, конфиг /etc/unbound/unbound.conf.d/DanyVPN.conf, сертификат копируется из Caddy через unbound-cert.path
 - caddy: :443 TLS терминация для 2053/2088/2089/2090/2091/2092/2101, конфиг /etc/caddy/Caddyfile
 - danyvpn-web: Flask/gunicorn на 127.0.0.1:2087, отдаёт подписки и сайт
+- TLS для VPN-профилей: напрямую game.37.114.46.113.sslip.io:443, Caddy с сертификатом Let's Encrypt, без quick tunnel
 - cloudpub: https://danyvpn.cloudpub.ru, туннель на 127.0.0.1:2087
 - мониторинг в боте: /monitor или кнопка Мониторинг в админке
 
