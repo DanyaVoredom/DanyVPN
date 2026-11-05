@@ -6,12 +6,11 @@ __pycache__/
 venv/
 .env
 .reality.json
-bot.log
+bot.log*
 data/
 *.session
 *.db
 caddy/
 backups/
-bot.log.1
 ru_hy2.json
 ru_reality.json

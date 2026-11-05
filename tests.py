@@ -93,7 +93,7 @@ class MonitorTest(unittest.TestCase):
 
     def test_labels(self):
         self.assertEqual(self.monitor.label_of("svc:x-ui"), "сервис панель x-ui")
-        self.assertEqual(self.monitor.label_of("udp:2098"), "udp 2098 (Игровой 2 hy2)")
+        self.assertEqual(self.monitor.label_of("udp:2097"), "udp 2097 (Игровой hy2)")
         self.assertEqual(self.monitor.label_of("net:awg0"), "интерфейс awg0")
         self.assertEqual(self.monitor.label_of("dns:dot"), "DNS dot")
         self.assertEqual(self.monitor.label_of("dns:plain"), "DNS plain")
