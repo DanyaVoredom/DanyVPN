@@ -220,10 +220,10 @@ def proxies(links):
     return out
 
 
-def _category(name):
+def _category(name, kind):
     if "\u0418\u0433\u0440\u043e\u0432\u043e\u0439" in name:
         return "game"
-    if "\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438" in name:
+    if "\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438" in name and kind != "hysteria2":
         return "white"
     return "black"
 
@@ -235,7 +235,7 @@ def subscription(links):
     groups = []
     for name, kind in AUTO_GROUPS:
         members = [item["name"] for item in items
-                   if kind is None or _category(item["name"]) == kind]
+                   if kind is None or _category(item["name"], item["type"]) == kind]
         if not members:
             continue
         groups.append({

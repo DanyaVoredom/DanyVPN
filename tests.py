@@ -233,7 +233,9 @@ class HappTest(unittest.TestCase):
         game = ("vless://u@6.6.6.6:443?encryption=none&security=tls&type=ws"
                 "&path=%2Fg2&host=a.b&sni=a.b#\u0418\u0433\u0440\u043e\u0432\u043e\u0439")
         hy2 = "hysteria2://p@5.6.7.8:443/?sni=a.b&obfs=salamander&obfs-password=q#Hy"
-        docs = json.loads(happ.subscription([node, white, game, hy2]))
+        hy2w = ("hysteria2://p@5.6.7.9:443/?sni=a.b&obfs=salamander&obfs-password=q"
+                "#\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438")
+        docs = json.loads(happ.subscription([node, white, game, hy2, hy2w]))
         remarks = [doc["remarks"] for doc in docs]
         self.assertEqual(remarks[:4], [
             "\u0410\u0432\u0442\u043e",
@@ -245,9 +247,9 @@ class HappTest(unittest.TestCase):
             self.assertEqual(doc["routing"]["rules"][0]["balancerTag"], "balancer")
             self.assertEqual(doc["routing"]["balancers"][0]["strategy"]["type"], "leastPing")
             self.assertIn("burstObservatory", doc)
-        self.assertEqual(len(docs[0]["outbounds"]) - 2, 4)
+        self.assertEqual(len(docs[0]["outbounds"]) - 2, 5)
         self.assertEqual(len(docs[1]["outbounds"]) - 2, 1)
-        self.assertEqual(len(docs[2]["outbounds"]) - 2, 2)
+        self.assertEqual(len(docs[2]["outbounds"]) - 2, 3)
         self.assertEqual(len(docs[3]["outbounds"]) - 2, 1)
         self.assertEqual(docs[4]["routing"]["rules"][0]["outboundTag"], "proxy")
 
