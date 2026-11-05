@@ -191,11 +191,33 @@ def _hysteria2(link):
     return proxy
 
 
+def _tuic(link):
+    u = urllib.parse.urlsplit(link)
+    q = dict(urllib.parse.parse_qsl(u.query))
+    alpn = [part for part in (q.get("alpn") or "h3").split(",") if part]
+    return {
+        "name": _label(link) or "%s:%d" % (u.hostname, u.port or 443),
+        "type": "tuic",
+        "server": u.hostname,
+        "port": u.port or 443,
+        "uuid": urllib.parse.unquote(u.username or ""),
+        "password": urllib.parse.unquote(u.password or ""),
+        "sni": q.get("sni") or "",
+        "alpn": alpn,
+        "congestion-controller": q.get("congestion_control") or "bbr",
+        "udp-relay-mode": "native",
+        "reduce-rtt": True,
+        "skip-cert-verify": False,
+        "udp": True,
+    }
+
+
 CONVERTERS = (
     ("vless://", _vless),
     ("vmess://", _vmess),
     ("trojan://", _trojan),
     ("hysteria2://", _hysteria2),
+    ("tuic://", _tuic),
 )
 
 

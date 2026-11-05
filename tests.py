@@ -195,7 +195,7 @@ class LinksTest(unittest.TestCase):
             else:
                 text = urllib.parse.unquote(text)
             self.assertIn(proto, text)
-            self.assertIn("(рекомендуется)", text)
+            self.assertNotIn("(рекомендуется)", text)
 
     def test_ru_tuic_link(self):
         import json
@@ -283,6 +283,16 @@ class ClashTest(unittest.TestCase):
         self.assertEqual(clash._category("\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", "hysteria2"), "black")
         self.assertEqual(happ._category("\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", "vless"), "white")
         self.assertEqual(happ._category("\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", "hysteria"), "black")
+
+    def test_tuic(self):
+        import clash
+        link = "tuic://u:p@1.2.3.4:2112?sni=a.b&alpn=h3&congestion_control=bbr#T"
+        proxy = clash.proxies([link])[0]
+        self.assertEqual(proxy["type"], "tuic")
+        self.assertEqual(proxy["uuid"], "u")
+        self.assertEqual(proxy["password"], "p")
+        self.assertEqual(proxy["alpn"], ["h3"])
+        self.assertEqual(proxy["port"], 2112)
 
     def test_skip_unsupported(self):
         import clash
