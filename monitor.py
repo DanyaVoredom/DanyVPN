@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import shutil
@@ -144,6 +145,23 @@ def _http_ok(url):
 
 
 def _sub_entries():
+    try:
+        import config
+        con = sqlite3.connect("file:%s?mode=ro" % XUI_DB, uri=True)
+        try:
+            row = con.execute(
+                "select sub_id from clients where enable=1 and sub_id <> '' order by id limit 1"
+            ).fetchone()
+        finally:
+            con.close()
+        if row and row[0]:
+            url = "%s/s/%s" % (config.SUB_BASE_URL, row[0])
+            req = urllib.request.Request(url, headers={"User-Agent": "curl/8"})
+            raw = urllib.request.urlopen(req, timeout=10).read().decode().strip()
+            text = base64.b64decode(raw).decode()
+            return len([line for line in text.splitlines() if "://" in line])
+    except Exception:
+        pass
     try:
         with open(SUB_FILE) as f:
             return len([l for l in f.read().splitlines() if l.strip()])

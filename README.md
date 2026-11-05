@@ -23,6 +23,13 @@
 ## Тесты
 
 cd /opt/DanyVPN && .venv/bin/python -m unittest tests
+CI: .woodpecker.yml, python 3.12, установка requirements.txt и полный прогон tests.
+
+## Доступ к панели x-ui
+
+Панели слушают только 127.0.0.1. Доступ через SSH-туннель:
+ssh -L 33354:127.0.0.1:33354 root@37.114.46.113
+ssh -L 2053:127.0.0.1:2053 root@185.105.117.230
 
 ## Бэкапы
 
