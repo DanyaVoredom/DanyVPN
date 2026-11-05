@@ -63,7 +63,7 @@ def _vless(link):
     if (q.get("encryption") or "none") not in ("", "none"):
         return None
     network = (q.get("type") or "tcp").lower()
-    if network not in ("tcp", "ws"):
+    if network not in ("tcp", "ws", "xhttp"):
         return None
     proxy = {
         "name": _label(link) or "%s:%d" % (u.hostname, u.port or 443),
@@ -96,6 +96,13 @@ def _vless(link):
     if network == "ws":
         proxy["network"] = "ws"
         proxy["ws-opts"] = _ws_opts(q)
+    elif network == "xhttp":
+        proxy["network"] = "xhttp"
+        proxy["xhttp-opts"] = {
+            "path": q.get("path") or "/",
+            "host": q.get("host") or q.get("sni") or u.hostname,
+            "mode": q.get("mode") or "auto",
+        }
     else:
         proxy["network"] = "tcp"
     return proxy

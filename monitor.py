@@ -34,7 +34,8 @@ RU_PORTS = {
     2101: "вход RU",
     2103: "VMess RU",
     2104: "Trojan RU",
-    2105: "Reality RU",
+    2102: "Reality RU",
+    2106: "XHTTP RU",
 }
 
 SERVICES = {
@@ -70,6 +71,7 @@ TCP_PORTS = {
     443: "TLS вход",
     2087: "подписка http",
     8443: "MTProto",
+    2106: "XHTTP",
 }
 
 UDP_PORTS = {
@@ -82,6 +84,7 @@ SERVERS = {
     2088: "VLESS",
     2092: "Trojan",
     2094: "Reality",
+    2106: "XHTTP",
 }
 
 HTTP_CHECKS = {

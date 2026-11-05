@@ -169,17 +169,39 @@ class LinksTest(unittest.TestCase):
         self._write_ru({
             "host": "185.105.117.230",
             "reality": {
-                "port": 2105, "public_key": "pk", "short_id": "ab",
+                "port": 2102, "public_key": "pk", "short_id": "ab",
                 "server_names": ["ya.ru"], "label": "RU Reality",
             },
         })
         links = self.links._ru_reality_link("uuid-1")
         self.assertEqual(len(links), 1)
-        self.assertTrue(links[0].startswith("vless://uuid-1@185.105.117.230:2105?"))
+        self.assertTrue(links[0].startswith("vless://uuid-1@185.105.117.230:2102?"))
         self.assertIn("security=reality", links[0])
         self.assertIn("pbk=pk", links[0])
         self.assertIn("sid=ab", links[0])
         self.assertIn("flow=xtls-rprx-vision", links[0])
+
+    def test_ru_xhttp_link(self):
+        self._write_ru({
+            "host": "185.105.117.230", "sni": "vpn.yukino.my",
+            "xhttp": {"port": 2106, "path": "/xh", "mode": "packet-up",
+                      "label": "RU XHTTP"},
+        })
+        links = self.links._ru_xhttp_link("uuid-1")
+        self.assertEqual(len(links), 1)
+        self.assertTrue(links[0].startswith("vless://uuid-1@185.105.117.230:443?"))
+        self.assertIn("type=xhttp", links[0])
+        self.assertIn("path=%2Fxh", links[0])
+        self.assertIn("mode=packet-up", links[0])
+        self.assertIn("alpn=h2", links[0])
+
+    def test_de_xhttp_link(self):
+        inbounds = {2106: {"stream": {"xhttpSettings": {"path": "/xh", "mode": "packet-up"}}}}
+        out = self.links.own_links(inbounds, {}, "uuid-1", allow={2106})
+        self.assertEqual(len(out), 1)
+        self.assertIn("37.114.46.113:443", out[0])
+        self.assertIn("type=xhttp", out[0])
+        self.assertIn("path=%2Fxh", out[0])
 
     def test_ru_game_links(self):
         self._write_ru({
@@ -299,6 +321,16 @@ class ClashTest(unittest.TestCase):
         self.assertEqual(proxy["alpn"], ["h3"])
         self.assertEqual(proxy["port"], 2112)
 
+    def test_xhttp(self):
+        import clash
+        link = ("vless://u@1.2.3.4:443?encryption=none&security=tls&type=xhttp"
+                "&path=%2Fxh&host=a.b&sni=a.b&alpn=h2&mode=packet-up#X")
+        proxy = clash.proxies([link])[0]
+        self.assertEqual(proxy["network"], "xhttp")
+        self.assertEqual(proxy["xhttp-opts"]["path"], "/xh")
+        self.assertEqual(proxy["xhttp-opts"]["mode"], "packet-up")
+        self.assertEqual(proxy["alpn"], ["h2"])
+
     def test_skip_unsupported(self):
         import clash
         self.assertEqual(clash.subscription(["vless://u@1.2.3.4:443?type=grpc"]), "")
@@ -329,6 +361,17 @@ class HappTest(unittest.TestCase):
         self.assertIn("burstObservatory", doc)
         self.assertEqual(len(doc["outbounds"]) - 2, 5)
         self.assertEqual(docs[1]["routing"]["rules"][0]["outboundTag"], "proxy")
+
+    def test_xhttp(self):
+        import happ
+        link = ("vless://u@1.2.3.4:443?encryption=none&security=tls&type=xhttp"
+                "&path=%2Fxh&host=a.b&sni=a.b&alpn=h2&mode=packet-up#X")
+        proxy = happ._vless(link)
+        stream = proxy["streamSettings"]
+        self.assertEqual(stream["network"], "xhttp")
+        self.assertEqual(stream["xhttpSettings"]["path"], "/xh")
+        self.assertEqual(stream["xhttpSettings"]["mode"], "packet-up")
+        self.assertEqual(stream["tlsSettings"]["serverName"], "a.b")
 
     def test_hy2_obfs_mask(self):
         import json

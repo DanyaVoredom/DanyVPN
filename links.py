@@ -41,8 +41,9 @@ LABELS = {
     2094: "\U0001F1E9\U0001F1EA Reality",
     2097: "\U0001F1E9\U0001F1EA Hysteria2",
     2096: "\U0001F1E9\U0001F1EA TUIC",
+    2106: "\U0001F1E9\U0001F1EA XHTTP",
 }
-MAIN_ORDER = [2094, 2053, 2088, 2092, 2097, 2096]
+MAIN_ORDER = [2094, 2106, 2053, 2088, 2092, 2097, 2096]
 
 
 def load_enc():
@@ -113,6 +114,18 @@ def _vless_ws(port, uuid, stream, enc, tls_name=None, host=None, out_port=None, 
     label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
     addr = _vpn_addr() if tls_name else (host or SERVER_HOST)
     return "vless://%s@%s:%d?%s#%s" % (uuid, addr, out_port or port, q, label)
+
+
+def _vless_xhttp(port, uuid, stream, tls_name, out_port=443):
+    xs = stream.get("xhttpSettings") or {}
+    params = {
+        "encryption": "none", "security": "tls", "type": "xhttp",
+        "path": xs.get("path") or "/xh", "host": tls_name, "sni": tls_name,
+        "alpn": "h2", "mode": xs.get("mode") or "packet-up",
+    }
+    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+    label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
+    return "vless://%s@%s:%d?%s#%s" % (uuid, _vpn_addr(), out_port, q, label)
 
 
 def _vless_reality_at(host, port, uuid, stream, flow="", label=None):
@@ -203,6 +216,27 @@ def _ru_reality_link(uuid):
     host = item.get("host") or RU_HOST
     return ["vless://%s@%s:%d?%s#%s" % (
         uuid, host, int(sec["port"]), q, urllib.parse.quote(label))]
+
+
+def _ru_xhttp_link(uuid):
+    try:
+        with open(RU_REALITY_FILE, encoding="utf-8") as f:
+            item = json.load(f)
+    except Exception:
+        return []
+    sec = item.get("xhttp") or {}
+    if not uuid or not sec.get("port"):
+        return []
+    host = item.get("host") or RU_HOST
+    sni = item.get("sni") or ""
+    params = {
+        "encryption": "none", "security": "tls", "type": "xhttp",
+        "path": sec.get("path") or "/xh", "host": sni, "sni": sni,
+        "alpn": "h2", "mode": sec.get("mode") or "packet-up",
+    }
+    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+    label = sec.get("label") or "\U0001F1F7\U0001F1FA XHTTP"
+    return ["vless://%s@%s:443?%s#%s" % (uuid, host, q, urllib.parse.quote(label))]
 
 
 def _ru_game_links(uuid):
@@ -298,6 +332,7 @@ def own_links(inbounds, enc, uuid, flow="", allow=None):
     built = build_links(inbounds, enc, uuid, flow=flow, allow=allow)
     out = order(built)
     out.extend(_ru_reality_link(uuid))
+    out.extend(_ru_xhttp_link(uuid))
     out.extend(_ru_links(uuid))
     out.extend(_ru_game_links(uuid))
     out.extend(_ru_hy2_links())
@@ -367,6 +402,9 @@ def build_links(inbounds, enc, uuid, flow="", allow=None):
         links[2094] = _vless_reality_at(
             ORIGIN_HOST, 2094, uuid, inbounds[2094]["stream"], flow=flow or REALITY_FLOW,
             label=LABELS.get(2094))
+    if 2106 in inbounds and uuid and (allow is None or 2106 in allow):
+        links[2106] = _vless_xhttp(2106, uuid, inbounds[2106]["stream"], TLS_NAME,
+                                   out_port=443)
     if links:
         h = _hysteria2(2097)
         if h:

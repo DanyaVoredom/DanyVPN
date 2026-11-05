@@ -114,6 +114,20 @@ def build_config():
             "streamSettings": stream,
             "tag": "ru-%s-%d" % (proto, int(port)),
         })
+    xhttp = sec.get("xhttp") or {}
+    if xhttp.get("port"):
+        inbounds.append({
+            "listen": "0.0.0.0",
+            "port": int(xhttp["port"]),
+            "protocol": "vless",
+            "settings": {"clients": clients, "decryption": "none"},
+            "streamSettings": {
+                "network": "xhttp",
+                "security": "none",
+                "xhttpSettings": {"path": xhttp.get("path") or "/xh"},
+            },
+            "tag": "ru-xhttp-%d" % int(xhttp["port"]),
+        })
     reality = sec.get("reality") or {}
     if reality.get("port") and reality.get("private_key"):
         flow = reality.get("flow") or "xtls-rprx-vision"
