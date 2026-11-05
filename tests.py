@@ -135,6 +135,22 @@ class MonitorTest(unittest.TestCase):
         self.assertTrue(self.monitor._udp_ok(2097, "UNCONN 0 0 0.0.0.0:2097 0.0.0.0:*"))
         self.assertFalse(self.monitor._udp_ok(2097, "UNCONN 0 0 0.0.0.0:2096 0.0.0.0:*"))
 
+    def test_state_migration(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            old = self.monitor.STATE_FILE
+            self.monitor.STATE_FILE = os.path.join(d, "state.json")
+            try:
+                with open(self.monitor.STATE_FILE, "w") as f:
+                    json.dump({"de_hy2": True, "ru_vless": False}, f)
+                self.assertEqual(
+                    self.monitor.load_state(),
+                    {"exit:de_hy2": True, "exit:ru_vless": False},
+                )
+            finally:
+                self.monitor.STATE_FILE = old
+
     def test_state_roundtrip(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
