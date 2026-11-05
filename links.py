@@ -35,27 +35,29 @@ def _vpn_addr():
     return SERVER_HOST
 
 LABELS = {
-    2053: "\U0001F1E9\U0001F1EA DE \u0421\u0435\u0440\u0432\u0435\u0440 1",
-    2088: "\U0001F1E9\U0001F1EA DE \u0421\u0435\u0440\u0432\u0435\u0440 2",
-    2091: "\U0001F1E9\U0001F1EA DE \u0421\u0435\u0440\u0432\u0435\u0440 3",
-    2089: "\U0001F1E9\U0001F1EA DE \u0421\u0435\u0440\u0432\u0435\u0440 5",
-    2090: "\U0001F1E9\U0001F1EA DE \u0421\u0435\u0440\u0432\u0435\u0440 6",
-    2092: "\U0001F1E9\U0001F1EA DE \u0421\u0435\u0440\u0432\u0435\u0440 7",
-    2094: "\U0001F1E9\U0001F1EA DE Reality",
-    2093: "\U0001F1E9\U0001F1EA DE \u0418\u0433\u0440\u043E\u0432\u043E\u0439",
-    2101: "\U0001F1E9\U0001F1EA DE \u0418\u0433\u0440\u043E\u0432\u043E\u0439 2",
-    2102: "\U0001F1E9\U0001F1EA DE \u0418\u0433\u0440\u043E\u0432\u043E\u0439 3",
-    2103: "\U0001F1E9\U0001F1EA DE \u0418\u0433\u0440\u043E\u0432\u043E\u0439 4",
-    2104: "\U0001F1E9\U0001F1EA DE \u0418\u0433\u0440\u043E\u0432\u043E\u0439 5",
-    2105: "\U0001F1E9\U0001F1EA DE \u0418\u0433\u0440\u043E\u0432\u043E\u0439 6",
-    2106: "\U0001F1E9\U0001F1EA DE \u0418\u0433\u0440\u043E\u0432\u043E\u0439 7",
-    53065: "\u0421\u0435\u0440\u0432\u0435\u0440 8",
-    2098: "\U0001F1E9\U0001F1EA DE \u0418\u0433\u0440\u043E\u0432\u043E\u0439 2",
-    2097: "\U0001F1E9\U0001F1EA DE \u0418\u0433\u0440\u043E\u0432\u043E\u0439 3 (hy2)",
-    2095: "\U0001F1E9\U0001F1EA DE \u0418\u0433\u0440\u043E\u0432\u043E\u0439 4 (tuic)",
+    2053: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 1",
+    2088: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 2",
+    2091: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 3",
+    2089: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 5",
+    2090: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 6",
+    2092: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 7",
+    2094: "\U0001F1E9\U0001F1EA Reality",
+    2093: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439",
+    2101: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 1",
+    2102: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 2",
+    2103: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 3",
+    2104: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 4",
+    2105: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 5",
+    2106: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 6",
+    53065: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440 8",
+    2098: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 (hy2 1)",
+    2097: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 (hy2 2)",
+    2095: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 (tuic)",
 }
-MAIN_ORDER = [2053, 2088, 2091, 2094, 2089, 2090, 2092, 53065, 2095, 2097, 2098]
-GAME_ORDER = [3001, 3002, 3003]
+MAIN_ORDER = [
+    2053, 2088, 2091, 2094, 2089, 2090, 2092, 53065, 2095, 2097, 2098,
+    2101, 2102, 2103, 2104, 2105, 2106,
+]
 
 
 def load_enc():
@@ -200,7 +202,7 @@ def _ru_links(uuid):
             "type": "tcp", "headerType": "none",
         }
     host = item.get("host") or RU_HOST
-    base_label = item.get("label") or "\U0001F1F7\U0001F1FA RU \u0421\u0435\u0440\u0432\u0435\u0440"
+    base_label = item.get("label") or "\U0001F1F7\U0001F1FA \u0421\u0435\u0440\u0432\u0435\u0440"
     entries = [(int(item["port"]), base_label)]
     if item.get("alt_port"):
         entries.append((int(item["alt_port"]), item.get("alt_label") or base_label))
@@ -239,7 +241,7 @@ def _ru_hy2_links():
         if item.get("obfs_password"):
             params["obfs-password"] = item["obfs_password"]
         q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
-        label = item.get("label") or "RU \u0421\u0435\u0440\u0432\u0435\u0440 %d" % port
+        label = item.get("label") or "\U0001F1F7\U0001F1FA \u0421\u0435\u0440\u0432\u0435\u0440 %d" % port
         out.append("hysteria2://%s@%s:%d/?%s#%s" % (
             pwd, item.get("server") or RU_HOST, port, q, urllib.parse.quote(label)))
     return out
@@ -342,20 +344,13 @@ def build_links(inbounds, enc, uuid, flow="", allow=None):
         t = _tuic(2095)
         if t:
             links[2095] = t
-    for i, gp in enumerate((2094, 2088, 2090), 1):
-        base = links.get(gp)
-        if not base:
-            continue
-        label = urllib.parse.quote("DE \u0418\u0433\u0440\u043E\u0432\u043E\u0439 %d (UDP)" % i)
-        links[3000 + i] = base.rsplit("#", 1)[0] + "#" + label
     for p in DROP_PORTS:
         links.pop(p, None)
     return links
 
 
-def order(links, game=False):
-    seq = GAME_ORDER if game else MAIN_ORDER
-    return [links[p] for p in seq if p in links]
+def order(items):
+    return [items[p] for p in MAIN_ORDER if p in items]
 
 def ports_for_sub_id(con, sub_id):
     ports = set()
