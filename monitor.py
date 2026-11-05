@@ -70,8 +70,8 @@ TCP_PORTS = {
 }
 
 UDP_PORTS = {
-    2096: "Игровой TUIC",
-    2097: "Игровой Hysteria2",
+    2096: "TUIC",
+    2097: "Hysteria2",
 }
 
 SERVERS = {
@@ -79,7 +79,6 @@ SERVERS = {
     2088: "VLESS",
     2092: "Trojan",
     2094: "Reality",
-    2097: "Игровой Hysteria2",
 }
 
 HTTP_CHECKS = {
@@ -247,7 +246,7 @@ def _exit_checks():
     try:
         for link in _exit_links():
             label = urllib.parse.unquote(link.split("#", 1)[1]) if "#" in link else ""
-            if "\u0418\u0433\u0440\u043E\u0432\u043E\u0439 Hysteria2" in label and "\U0001F1E9\U0001F1EA" in label:
+            if label == "\U0001F1E9\U0001F1EA Hysteria2":
                 picks.append(("de_hy2", "DE Hysteria2", link, IP_DE))
             elif "\u0431\u0435\u043B\u044B\u0435 \u0441\u043F\u0438\u0441\u043A\u0438" in label \
                     and "\u0418\u0433\u0440\u043E\u0432\u043E\u0439" not in label:

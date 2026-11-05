@@ -100,7 +100,7 @@ class MonitorTest(unittest.TestCase):
 
     def test_labels(self):
         self.assertEqual(self.monitor.label_of("svc:x-ui"), "сервис панель x-ui")
-        self.assertEqual(self.monitor.label_of("udp:2097"), "udp 2097 (Игровой Hysteria2)")
+        self.assertEqual(self.monitor.label_of("udp:2097"), "udp 2097 (Hysteria2)")
         self.assertEqual(self.monitor.label_of("cert:tls"), "сертификат TLS")
         self.assertEqual(self.monitor.label_of("exit:de_hy2"), "выход de_hy2")
         self.assertEqual(self.monitor.label_of("net:awg0"), "интерфейс awg0")
