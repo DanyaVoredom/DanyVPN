@@ -32,6 +32,9 @@ RU_SERVICES = {
 RU_PORTS = {
     443: "Caddy RU",
     2101: "вход RU",
+    2102: "VLESS RU",
+    2103: "VMess RU",
+    2104: "Trojan RU",
 }
 
 SERVICES = {

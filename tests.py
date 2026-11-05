@@ -165,6 +165,39 @@ class LinksTest(unittest.TestCase):
         many = self.links._ru_links("uuid-1")
         self.assertEqual(len(many), 1)
 
+    def test_ru_game_links(self):
+        self._write_ru({
+            "mode": "ws", "port": 2101, "host": "185.105.117.230",
+            "sni": "vpn.yukino.my", "path": "/ru", "label": "RU 1",
+            "games": [
+                {"port": 2102, "path": "/g2", "protocol": "vless"},
+                {"port": 2103, "path": "/gm", "protocol": "vmess"},
+                {"port": 2104, "path": "/gt", "protocol": "trojan"},
+            ],
+        })
+        games = self.links._ru_game_links("uuid-1")
+        self.assertEqual(len(games), 3)
+        self.assertTrue(games[0].startswith("vless://uuid-1@185.105.117.230:443?"))
+        self.assertTrue(games[1].startswith("vmess://"))
+        self.assertTrue(games[2].startswith("trojan://uuid-1@185.105.117.230:443?"))
+        self.assertIn("path=%2Fg2", games[0])
+        self.assertIn("path=%2Fgt", games[2])
+        self.assertIn("alpn=http%2F1.1", games[0])
+        import base64
+        import json
+        import urllib.parse
+        for index, proto in enumerate(("VLESS", "VMess", "Trojan")):
+            text = games[index]
+            if text.startswith("vmess://"):
+                body = text[8:]
+                text = json.loads(base64.b64decode(
+                    body + "=" * (-len(body) % 4)).decode("utf-8"))["ps"]
+            else:
+                text = urllib.parse.unquote(text)
+            self.assertIn(proto, text)
+            self.assertNotIn("\u0418\u0433\u0440\u043e\u0432\u043E\u0439", text)
+            self.assertNotIn("(рекомендуется)", text)
+
     def test_ru_tuic_link(self):
         import json
         with open(self.links.RU_HY2_FILE, "w", encoding="utf-8") as f:

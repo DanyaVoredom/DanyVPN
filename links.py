@@ -176,6 +176,59 @@ def _ru_link(uuid):
     return found[0] if found else None
 
 
+RU_GAME_LABELS = {
+    "vless": "\U0001F1F7\U0001F1FA VLESS",
+    "vmess": "\U0001F1F7\U0001F1FA VMess",
+    "trojan": "\U0001F1F7\U0001F1FA Trojan",
+}
+
+
+def _ru_game_links(uuid):
+    try:
+        with open(RU_REALITY_FILE, encoding="utf-8") as f:
+            item = json.load(f)
+    except Exception:
+        return []
+    games = item.get("games") or []
+    if not uuid or not games:
+        return []
+    sni = item.get("sni") or ""
+    host = item.get("host") or RU_HOST
+    out = []
+    for game in games:
+        path = game.get("path")
+        if not path:
+            continue
+        proto = (game.get("protocol") or "vless").lower()
+        label = game.get("label") or RU_GAME_LABELS.get(proto, RU_GAME_LABELS["vless"])
+        if proto == "vmess":
+            payload = {
+                "v": "2", "ps": label, "add": host, "port": "443",
+                "id": uuid, "aid": "0", "scy": "auto", "net": "ws", "type": "none",
+                "host": sni, "path": path, "tls": "tls", "sni": sni,
+                "alpn": "http/1.1",
+            }
+            out.append("vmess://" + base64.b64encode(
+                json.dumps(payload, ensure_ascii=False).encode("utf-8")).decode("ascii"))
+            continue
+        if proto == "trojan":
+            params = {
+                "security": "tls", "sni": sni, "fp": "chrome", "type": "ws",
+                "host": sni, "path": path, "alpn": "http/1.1",
+            }
+            q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+            out.append("trojan://%s@%s:443?%s#%s" % (
+                uuid, host, q, urllib.parse.quote(label)))
+            continue
+        params = {
+            "encryption": "none", "security": "tls", "sni": sni, "fp": "chrome",
+            "type": "ws", "host": sni, "path": path, "alpn": "http/1.1",
+        }
+        q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+        out.append("vless://%s@%s:443?%s#%s" % (uuid, host, q, urllib.parse.quote(label)))
+    return out
+
+
 def _ru_hy2_links():
     try:
         with open(RU_HY2_FILE, encoding="utf-8") as f:
@@ -226,6 +279,7 @@ def own_links(inbounds, enc, uuid, flow="", allow=None):
     if primary:
         out.append(primary)
     out.extend(_ru_links(uuid))
+    out.extend(_ru_game_links(uuid))
     out.extend(_ru_hy2_links())
     out.extend(order(built))
     return out

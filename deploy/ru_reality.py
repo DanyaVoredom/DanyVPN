@@ -90,9 +90,33 @@ def build_config():
         "streamSettings": stream_settings(sec),
         "tag": "ru-entry",
     }
+    inbounds = [base]
+    for game in sec.get("games") or []:
+        path = game.get("path")
+        port = game.get("port")
+        if not path or not port:
+            continue
+        proto = (game.get("protocol") or "vless").lower()
+        if proto == "vmess":
+            settings = {"clients": [{"id": c["id"], "email": c["email"]} for c in clients]}
+        elif proto == "trojan":
+            settings = {"clients": [{"password": c["id"], "email": c["email"]} for c in clients]}
+        else:
+            settings = {"clients": clients, "decryption": "none"}
+            proto = "vless"
+        stream = stream_settings(sec)
+        stream["wsSettings"] = {"path": path}
+        inbounds.append({
+            "listen": "0.0.0.0",
+            "port": int(port),
+            "protocol": proto,
+            "settings": settings,
+            "streamSettings": stream,
+            "tag": "ru-%s-%d" % (proto, int(port)),
+        })
     cfg = {
         "log": {"loglevel": "warning"},
-        "inbounds": [base],
+        "inbounds": inbounds,
         "outbounds": [{"protocol": "freedom", "tag": "direct"}],
     }
     return json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
