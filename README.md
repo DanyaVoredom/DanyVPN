@@ -62,9 +62,9 @@ Caddy на 443 обслуживает 2089/2090/2092/2093 и чужие доме
 - /sub, /sub.txt — общая подписка
 - /game, /game.txt — только игровые серверы
 - /s/<sub_id> — персональная подписка (только inbound, куда привязан клиент)
-- /s/<sub_id>/clash, /s/<sub_id>/mihomo — Clash-подписка с группами Авто, Авто белые списки, Авто черные списки (url-test)
+- /s/<sub_id>/clash, /s/<sub_id>/mihomo — Clash-подписка с группой Авто (url-test)
 - Clash-клиенты получают Clash-подписку по основному адресу автоматически
-- /s/<sub_id>/json, /s/<sub_id>/happ — JSON-подписка Happ с теми же группами Авто (leastPing)
+- /s/<sub_id>/json, /s/<sub_id>/happ — JSON-подписка Happ с группой Авто (leastPing)
 - Happ получает JSON-подписку по основному адресу автоматически
 - /s/<sub_id>/game — персональная игровая
 - /healthz

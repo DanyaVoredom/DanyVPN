@@ -32,7 +32,6 @@ RU_SERVICES = {
 RU_PORTS = {
     443: "Caddy RU",
     2101: "вход RU",
-    2102: "VLESS RU",
     2103: "VMess RU",
     2104: "Trojan RU",
 }
@@ -251,9 +250,8 @@ def _exit_checks():
             label = urllib.parse.unquote(link.split("#", 1)[1]) if "#" in link else ""
             if label == "\U0001F1E9\U0001F1EA Hysteria2":
                 picks.append(("de_hy2", "DE Hysteria2", link, IP_DE))
-            elif "\u0431\u0435\u043B\u044B\u0435 \u0441\u043F\u0438\u0441\u043A\u0438" in label \
-                    and "\u0418\u0433\u0440\u043E\u0432\u043E\u0439" not in label:
-                picks.append(("ru_white", "RU белые списки", link, IP_RU))
+            elif label == "\U0001F1F7\U0001F1FA VLESS":
+                picks.append(("ru_vless", "RU VLESS", link, IP_RU))
     except Exception as exc:
         return {}, ["выход: %s" % exc]
     state = {}

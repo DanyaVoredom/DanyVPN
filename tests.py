@@ -170,23 +170,20 @@ class LinksTest(unittest.TestCase):
             "mode": "ws", "port": 2101, "host": "185.105.117.230",
             "sni": "vpn.yukino.my", "path": "/ru", "label": "RU 1",
             "games": [
-                {"port": 2102, "path": "/g2", "protocol": "vless"},
                 {"port": 2103, "path": "/gm", "protocol": "vmess"},
                 {"port": 2104, "path": "/gt", "protocol": "trojan"},
             ],
         })
         games = self.links._ru_game_links("uuid-1")
-        self.assertEqual(len(games), 3)
-        self.assertTrue(games[0].startswith("vless://uuid-1@185.105.117.230:443?"))
-        self.assertTrue(games[1].startswith("vmess://"))
-        self.assertTrue(games[2].startswith("trojan://uuid-1@185.105.117.230:443?"))
-        self.assertIn("path=%2Fg2", games[0])
-        self.assertIn("path=%2Fgt", games[2])
-        self.assertIn("alpn=http%2F1.1", games[0])
+        self.assertEqual(len(games), 2)
+        self.assertTrue(games[0].startswith("vmess://"))
+        self.assertTrue(games[1].startswith("trojan://uuid-1@185.105.117.230:443?"))
+        self.assertIn("path=%2Fgt", games[1])
+        self.assertIn("alpn=http%2F1.1", games[1])
         import base64
         import json
         import urllib.parse
-        for index, proto in enumerate(("VLESS", "VMess", "Trojan")):
+        for index, proto in enumerate(("VMess", "Trojan")):
             text = games[index]
             if text.startswith("vmess://"):
                 body = text[8:]
@@ -270,20 +267,11 @@ class ClashTest(unittest.TestCase):
         hy2 = "hysteria2://p@5.6.7.8:443/?sni=a.b&obfs=salamander&obfs-password=q#Hy"
         text = clash.subscription([white, game, hy2])
         self.assertIn("url-test", text)
-        for name in ("\u0410\u0432\u0442\u043e", "\u0410\u0432\u0442\u043e \u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438",
-                     "\u0410\u0432\u0442\u043e \u0447\u0435\u0440\u043d\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438"):
-            self.assertIn('"%s"' % name, text)
+        self.assertIn('"\u0410\u0432\u0442\u043e"', text)
+        self.assertNotIn("\u0410\u0432\u0442\u043e \u0431\u0435\u043b\u044b\u0435", text)
+        self.assertNotIn("\u0410\u0432\u0442\u043e \u0447\u0435\u0440\u043d\u044b\u0435", text)
         self.assertNotIn("\u0410\u0432\u0442\u043e \u0438\u0433\u0440\u043e\u0432\u044b\u0435", text)
         self.assertIn("MATCH,\u0410\u0432\u0442\u043e", text)
-        self.assertLess(text.index('"\u0410\u0432\u0442\u043e"'), text.index('"\u0410\u0432\u0442\u043e \u0431\u0435\u043b\u044b\u0435'))
-
-    def test_white_category_skips_hysteria(self):
-        import clash
-        import happ
-        self.assertEqual(clash._category("\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", "vless"), "white")
-        self.assertEqual(clash._category("\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", "hysteria2"), "black")
-        self.assertEqual(happ._category("\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", "vless"), "white")
-        self.assertEqual(happ._category("\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", "hysteria"), "black")
 
     def test_tuic(self):
         import clash
@@ -315,20 +303,16 @@ class HappTest(unittest.TestCase):
                 "#\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438")
         docs = json.loads(happ.subscription([node, white, game, hy2, hy2w]))
         remarks = [doc["remarks"] for doc in docs]
-        self.assertEqual(remarks[:3], [
-            "\u0410\u0432\u0442\u043e",
-            "\u0410\u0432\u0442\u043e \u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438",
-            "\u0410\u0432\u0442\u043e \u0447\u0435\u0440\u043d\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438",
-        ])
+        self.assertEqual(remarks[0], "\u0410\u0432\u0442\u043e")
+        self.assertNotIn("\u0410\u0432\u0442\u043e \u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", remarks)
+        self.assertNotIn("\u0410\u0432\u0442\u043e \u0447\u0435\u0440\u043d\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", remarks)
         self.assertNotIn("\u0410\u0432\u0442\u043e \u0438\u0433\u0440\u043e\u0432\u044b\u0435", remarks)
-        for doc in docs[:3]:
-            self.assertEqual(doc["routing"]["rules"][0]["balancerTag"], "balancer")
-            self.assertEqual(doc["routing"]["balancers"][0]["strategy"]["type"], "leastPing")
-            self.assertIn("burstObservatory", doc)
-        self.assertEqual(len(docs[0]["outbounds"]) - 2, 5)
-        self.assertEqual(len(docs[1]["outbounds"]) - 2, 1)
-        self.assertEqual(len(docs[2]["outbounds"]) - 2, 3)
-        self.assertEqual(docs[3]["routing"]["rules"][0]["outboundTag"], "proxy")
+        doc = docs[0]
+        self.assertEqual(doc["routing"]["rules"][0]["balancerTag"], "balancer")
+        self.assertEqual(doc["routing"]["balancers"][0]["strategy"]["type"], "leastPing")
+        self.assertIn("burstObservatory", doc)
+        self.assertEqual(len(doc["outbounds"]) - 2, 5)
+        self.assertEqual(docs[1]["routing"]["rules"][0]["outboundTag"], "proxy")
 
     def test_hy2_obfs_mask(self):
         import json

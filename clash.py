@@ -3,11 +3,6 @@ import json
 import urllib.parse
 
 AUTO_NAME = "\u0410\u0432\u0442\u043e"
-AUTO_GROUPS = (
-    ("\u0410\u0432\u0442\u043e", None),
-    ("\u0410\u0432\u0442\u043e \u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", "white"),
-    ("\u0410\u0432\u0442\u043e \u0447\u0435\u0440\u043d\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", "black"),
-)
 TEST_URL = "https://www.gstatic.com/generate_204"
 
 
@@ -241,32 +236,18 @@ def proxies(links):
     return out
 
 
-def _category(name, kind):
-    if "\u0418\u0433\u0440\u043e\u0432\u043e\u0439" in name:
-        return "game"
-    if "\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438" in name and kind != "hysteria2":
-        return "white"
-    return "black"
-
-
 def subscription(links):
     items = proxies(links)
     if not items:
         return ""
-    groups = []
-    for name, kind in AUTO_GROUPS:
-        members = [item["name"] for item in items
-                   if kind is None or _category(item["name"], item["type"]) == kind]
-        if not members:
-            continue
-        groups.append({
-            "name": name,
-            "type": "url-test",
-            "url": TEST_URL,
-            "interval": 300,
-            "tolerance": 50,
-            "proxies": members,
-        })
+    groups = [{
+        "name": AUTO_NAME,
+        "type": "url-test",
+        "url": TEST_URL,
+        "interval": 300,
+        "tolerance": 50,
+        "proxies": [item["name"] for item in items],
+    }]
     config = {
         "mixed-port": 7890,
         "allow-lan": False,
