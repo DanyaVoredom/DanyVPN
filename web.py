@@ -165,7 +165,9 @@ def reality_only(sub_id='4gfkqaj6pzzinzyh'):
     if 2094 not in inbounds:
         abort(404)
     _record_hit(sub_id)
-    reality_link = links._vless_ws(2094, row['uuid'], inbounds[2094]['stream'], 'none', tls_name=links.TLS_NAME, out_port=443)
+    reality_link = links._vless_reality_at(
+        links.ORIGIN_HOST, 2094, row['uuid'], inbounds[2094]['stream'],
+        flow=row['flow'] or '', label=links.LABELS.get(2094))
     if request.args.get('raw') == '1':
         return _plain(reality_link + chr(10), sub_id=sub_id)
     return _b64(reality_link + chr(10), sub_id=sub_id)
