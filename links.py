@@ -53,7 +53,7 @@ LABELS = {
     2097: "\U0001F1E9\U0001F1EA DE \u0418\u0433\u0440\u043E\u0432\u043E\u0439 3 (hy2)",
     2095: "\U0001F1E9\U0001F1EA DE \u0418\u0433\u0440\u043E\u0432\u043E\u0439 4 (tuic)",
 }
-MAIN_ORDER = [2053, 2088, 2091, 2094, 2089, 2090, 2092, 3001, 3002, 3003, 53065]
+MAIN_ORDER = [2053, 2088, 2091, 2094, 2089, 2090, 2092, 2093, 53065, 2095, 2097, 2098]
 GAME_ORDER = [3001, 3002, 3003]
 
 
@@ -178,34 +178,48 @@ def _vless_reality(port, uuid, stream, flow=""):
     return _vless_reality_at(ORIGIN_HOST, port, uuid, stream, flow=flow)
 
 
-def _ru_link(uuid):
+def _ru_links(uuid):
     try:
         with open(RU_REALITY_FILE, encoding="utf-8") as f:
             item = json.load(f)
     except Exception:
-        return None
+        return []
     if not uuid or not item.get("port"):
-        return None
+        return []
     sni = item.get("sni") or ""
     if item.get("mode") == "ws":
         if not sni:
-            return None
+            return []
         params = {
             "encryption": "none", "security": "tls", "sni": sni, "fp": "chrome",
             "type": "ws", "host": sni, "path": item.get("path") or "/",
         }
     else:
         if not item.get("public_key"):
-            return None
+            return []
         params = {
             "encryption": "none", "security": "reality", "sni": sni, "fp": "chrome",
             "pbk": item["public_key"], "sid": item.get("short_id") or "",
             "type": "tcp", "headerType": "none",
         }
-    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
-    label = urllib.parse.quote(item.get("label") or "\U0001F1F7\U0001F1FA RU \u0421\u0435\u0440\u0432\u0435\u0440")
     host = item.get("host") or RU_HOST
-    return "vless://%s@%s:%d?%s#%s" % (uuid, host, int(item["port"]), q, label)
+    base_label = item.get("label") or "\U0001F1F7\U0001F1FA RU \u0421\u0435\u0440\u0432\u0435\u0440"
+    entries = [(int(item["port"]), base_label)]
+    if item.get("alt_port"):
+        entries.append((int(item["alt_port"]), item.get("alt_label") or base_label))
+    out = []
+    for port, label in entries:
+        entry = dict(params)
+        if item.get("mode") == "ws" and port != int(item["port"]):
+            entry["alpn"] = "http/1.1"
+        q = urllib.parse.urlencode(entry, quote_via=urllib.parse.quote, safe="")
+        out.append("vless://%s@%s:%d?%s#%s" % (uuid, host, port, q, urllib.parse.quote(label)))
+    return out
+
+
+def _ru_link(uuid):
+    found = _ru_links(uuid)
+    return found[0] if found else None
 
 
 def _ru_hy2_links():
@@ -235,16 +249,14 @@ def _ru_hy2_links():
 
 
 def own_links(inbounds, enc, uuid, flow="", allow=None):
+    built = build_links(inbounds, enc, uuid, flow=flow, allow=allow)
     out = []
-    if 2094 in inbounds and uuid and (allow is None or 2094 in allow):
-        stream = inbounds[2094]["stream"]
-        out.append(_vless_reality_at(
-            ORIGIN_HOST, 2094, uuid, stream, flow=flow,
-            label="\U0001F1E9\U0001F1EA DE \u0421\u0435\u0440\u0432\u0435\u0440 1"))
-        link = _ru_link(uuid)
-        if link:
-            out.append(link)
+    primary = built.pop(2094, None)
+    if primary:
+        out.append(primary)
+    out.extend(_ru_links(uuid))
     out.extend(_ru_hy2_links())
+    out.extend(order(built))
     return out
 
 
@@ -315,7 +327,9 @@ def build_links(inbounds, enc, uuid, flow="", allow=None):
         ts_name = TLS_NAME
         links[2089] = _vless_ws_tls443(uuid, inbounds[2089]["stream"], ts_name)
     if 2094 in inbounds and uuid and (allow is None or 2094 in allow):
-        links[2094] = _vless_ws(2094, uuid, inbounds[2094]["stream"], "none", tls_name=TLS_NAME, out_port=443)
+        links[2094] = _vless_reality_at(
+            ORIGIN_HOST, 2094, uuid, inbounds[2094]["stream"], flow=flow,
+            label=LABELS.get(2094))
     if 2093 in inbounds and uuid and (allow is None or 2093 in allow):
         links[2093] = _vless_ws(2093, uuid, inbounds[2093]["stream"], "none", tls_name=TLS_NAME, out_port=443)
     for gp in (2101, 2102, 2103, 2104, 2105, 2106):

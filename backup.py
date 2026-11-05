@@ -19,8 +19,6 @@ FILE_SOURCES = {
     "unit-danyvpn": "/etc/systemd/system/danyvpn.service",
     "unit-danyvpn-web": "/etc/systemd/system/danyvpn-web.service",
     "unit-danyvpn-tunnel": "/etc/systemd/system/danyvpn-tunnel.service",
-    "unit-danyvpn-pool": "/etc/systemd/system/danyvpn-pool.service",
-    "unit-danyvpn-pool-timer": "/etc/systemd/system/danyvpn-pool.timer",
     "unit-web-env": "/etc/systemd/system/danyvpn-web.service.d/env.conf",
 }
 KEEP = 14

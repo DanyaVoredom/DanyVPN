@@ -112,6 +112,68 @@ class MonitorTest(unittest.TestCase):
                 self.monitor.STATE_FILE = old
 
 
+class LinksTest(unittest.TestCase):
+    def setUp(self):
+        import links
+        self.links = links
+        self.tmp = tempfile.mkdtemp()
+        self._ru = links.RU_REALITY_FILE
+        self._hy2 = links.RU_HY2_FILE
+        links.RU_REALITY_FILE = os.path.join(self.tmp, "ru_reality.json")
+        links.RU_HY2_FILE = os.path.join(self.tmp, "ru_hy2.json")
+
+    def tearDown(self):
+        self.links.RU_REALITY_FILE = self._ru
+        self.links.RU_HY2_FILE = self._hy2
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _write_ru(self, item):
+        import json
+        with open(self.links.RU_REALITY_FILE, "w", encoding="utf-8") as f:
+            json.dump(item, f)
+
+    def test_ru_missing_file(self):
+        self.assertIsNone(self.links._ru_link("u"))
+        self.assertEqual(self.links._ru_links("u"), [])
+
+    def test_ru_ws_with_alt_port(self):
+        self._write_ru({
+            "mode": "ws", "port": 2101, "host": "185.105.117.230",
+            "sni": "vpn.yukino.my", "path": "/ru",
+            "label": "RU 1", "alt_port": 443, "alt_label": "RU 1 443",
+        })
+        one = self.links._ru_link("uuid-1")
+        self.assertTrue(one.startswith("vless://uuid-1@185.105.117.230:2101?"))
+        self.assertIn("security=tls", one)
+        self.assertIn("path=%2Fru", one)
+        many = self.links._ru_links("uuid-1")
+        self.assertEqual(len(many), 2)
+        self.assertIn("@185.105.117.230:443?", many[1])
+        self.assertIn("alpn=http%2F1.1", many[1])
+
+    def test_own_links_include_both_servers(self):
+        self._write_ru({"mode": "ws", "port": 2101, "sni": "vpn.yukino.my", "path": "/ru"})
+        inbounds = {
+            2094: {"stream": {"realitySettings": {
+                "serverNames": ["ya.ru"], "shortIds": ["ab"], "publicKey": "pk",
+            }}},
+            2088: {"stream": {"network": "ws", "wsSettings": {"path": "/vm"}}},
+        }
+        out = self.links.own_links(inbounds, {"2088": {"enc": "x"}}, "uuid-1", flow="xtls-rprx-vision")
+        self.assertEqual(len(out), 3)
+        self.assertIn("security=reality", out[0])
+        self.assertIn(":2101?", out[1])
+        self.assertIn(":443?", out[2])
+
+    def test_own_links_respect_allow(self):
+        inbounds = {
+            2094: {"stream": {"realitySettings": {
+                "serverNames": ["ya.ru"], "shortIds": ["ab"], "publicKey": "pk",
+            }}},
+        }
+        self.assertEqual(self.links.own_links(inbounds, {}, "uuid-1", allow={2088}), [])
+
+
 class DbTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
