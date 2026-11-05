@@ -219,7 +219,7 @@ def main():
     conf_changed = cur_conf != conf
     unit_changed = cur_unit != unit
     if conf_changed:
-        new_conf = REMOTE_CONF + ".new"
+        new_conf = REMOTE_DIR + "/config.new.json"
         r = remote("mkdir -p %s && cat > %s" % (REMOTE_DIR, new_conf), conf)
         if r.returncode:
             print("write config failed: %s" % r.stderr.strip())
