@@ -27,8 +27,15 @@ class ConfigTest(unittest.TestCase):
 class HelperTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls._token = config.BOT_TOKEN
+        if not config.BOT_TOKEN:
+            config.BOT_TOKEN = "123456789:" + "A" * 35
         import bot
         cls.bot = bot
+
+    @classmethod
+    def tearDownClass(cls):
+        config.BOT_TOKEN = cls._token
 
     def test_parse_number(self):
         p = self.bot._parse_number
@@ -93,7 +100,9 @@ class MonitorTest(unittest.TestCase):
 
     def test_labels(self):
         self.assertEqual(self.monitor.label_of("svc:x-ui"), "сервис панель x-ui")
-        self.assertEqual(self.monitor.label_of("udp:2097"), "udp 2097 (Игровой hy2)")
+        self.assertEqual(self.monitor.label_of("udp:2097"), "udp 2097 (Игровой Hysteria2)")
+        self.assertEqual(self.monitor.label_of("cert:tls"), "сертификат TLS")
+        self.assertEqual(self.monitor.label_of("exit:de_hy2"), "выход de_hy2")
         self.assertEqual(self.monitor.label_of("net:awg0"), "интерфейс awg0")
         self.assertEqual(self.monitor.label_of("dns:dot"), "DNS dot")
         self.assertEqual(self.monitor.label_of("dns:plain"), "DNS plain")
@@ -149,29 +158,60 @@ class LinksTest(unittest.TestCase):
             "label": "RU 1", "alt_port": 443, "alt_label": "RU 1 443",
         })
         one = self.links._ru_link("uuid-1")
-        self.assertTrue(one.startswith("vless://uuid-1@185.105.117.230:2101?"))
+        self.assertTrue(one.startswith("vless://uuid-1@185.105.117.230:443?"))
         self.assertIn("security=tls", one)
         self.assertIn("path=%2Fru", one)
+        self.assertIn("alpn=http%2F1.1", one)
         many = self.links._ru_links("uuid-1")
-        self.assertEqual(len(many), 2)
-        self.assertIn("@185.105.117.230:443?", many[1])
-        self.assertIn("alpn=http%2F1.1", many[1])
+        self.assertEqual(len(many), 1)
 
     def test_ru_game_links(self):
         self._write_ru({
             "mode": "ws", "port": 2101, "host": "185.105.117.230",
             "sni": "vpn.yukino.my", "path": "/ru", "label": "RU 1",
-            "games": [{"port": 2102, "path": "/g2"}, {"port": 2103, "path": "/g3"}],
+            "games": [
+                {"port": 2102, "path": "/g2", "protocol": "vless"},
+                {"port": 2103, "path": "/gm", "protocol": "vmess"},
+                {"port": 2104, "path": "/gt", "protocol": "trojan"},
+            ],
         })
         games = self.links._ru_game_links("uuid-1")
-        self.assertEqual(len(games), 2)
-        self.assertIn("@185.105.117.230:443?", games[0])
+        self.assertEqual(len(games), 3)
+        self.assertTrue(games[0].startswith("vless://uuid-1@185.105.117.230:443?"))
+        self.assertTrue(games[1].startswith("vmess://"))
+        self.assertTrue(games[2].startswith("trojan://uuid-1@185.105.117.230:443?"))
         self.assertIn("path=%2Fg2", games[0])
+        self.assertIn("path=%2Fgt", games[2])
         self.assertIn("alpn=http%2F1.1", games[0])
-        self.assertIn("%F0%9F%87%B7%F0%9F%87%BA", games[0])
+        import base64
+        import json
+        import urllib.parse
+        for index, proto in enumerate(("VLESS", "VMess", "Trojan")):
+            text = games[index]
+            if text.startswith("vmess://"):
+                body = text[8:]
+                text = json.loads(base64.b64decode(
+                    body + "=" * (-len(body) % 4)).decode("utf-8"))["ps"]
+            else:
+                text = urllib.parse.unquote(text)
+            self.assertIn(proto, text)
+            self.assertIn("(рекомендуется)", text)
+
+    def test_ru_tuic_link(self):
+        import json
+        with open(self.links.RU_HY2_FILE, "w", encoding="utf-8") as f:
+            json.dump([{
+                "type": "tuic", "port": 2112, "uuid": "u", "password": "p",
+                "sni": "vpn.yukino.my", "label": "TUIC game",
+            }], f)
+        links = self.links._ru_hy2_links()
+        self.assertEqual(len(links), 1)
+        self.assertTrue(links[0].startswith("tuic://u:p@185.105.117.230:2112?"))
+        self.assertIn("alpn=h3", links[0])
 
     def test_own_links_include_both_servers(self):
-        self._write_ru({"mode": "ws", "port": 2101, "sni": "vpn.yukino.my", "path": "/ru"})
+        self._write_ru({"mode": "ws", "port": 2101, "sni": "vpn.yukino.my", "path": "/ru",
+                        "alt_port": 443, "alt_label": "RU 1 443"})
         inbounds = {
             2094: {"stream": {"realitySettings": {
                 "serverNames": ["ya.ru"], "shortIds": ["ab"], "publicKey": "pk",
@@ -181,7 +221,7 @@ class LinksTest(unittest.TestCase):
         out = self.links.own_links(inbounds, {"2088": {"enc": "x"}}, "uuid-1", flow="xtls-rprx-vision")
         self.assertEqual(len(out), 3)
         self.assertIn("security=reality", out[0])
-        self.assertIn(":2101?", out[1])
+        self.assertIn(":443?", out[1])
         self.assertIn(":443?", out[2])
 
     def test_own_links_respect_allow(self):
@@ -230,9 +270,9 @@ class ClashTest(unittest.TestCase):
         text = clash.subscription([white, game, hy2])
         self.assertIn("url-test", text)
         for name in ("\u0410\u0432\u0442\u043e", "\u0410\u0432\u0442\u043e \u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438",
-                     "\u0410\u0432\u0442\u043e \u0447\u0435\u0440\u043d\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438",
-                     "\u0410\u0432\u0442\u043e \u0438\u0433\u0440\u043e\u0432\u044b\u0435"):
+                     "\u0410\u0432\u0442\u043e \u0447\u0435\u0440\u043d\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438"):
             self.assertIn('"%s"' % name, text)
+        self.assertNotIn("\u0410\u0432\u0442\u043e \u0438\u0433\u0440\u043e\u0432\u044b\u0435", text)
         self.assertIn("MATCH,\u0410\u0432\u0442\u043e", text)
         self.assertLess(text.index('"\u0410\u0432\u0442\u043e"'), text.index('"\u0410\u0432\u0442\u043e \u0431\u0435\u043b\u044b\u0435'))
 
@@ -264,21 +304,20 @@ class HappTest(unittest.TestCase):
                 "#\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438")
         docs = json.loads(happ.subscription([node, white, game, hy2, hy2w]))
         remarks = [doc["remarks"] for doc in docs]
-        self.assertEqual(remarks[:4], [
+        self.assertEqual(remarks[:3], [
             "\u0410\u0432\u0442\u043e",
             "\u0410\u0432\u0442\u043e \u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438",
             "\u0410\u0432\u0442\u043e \u0447\u0435\u0440\u043d\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438",
-            "\u0410\u0432\u0442\u043e \u0438\u0433\u0440\u043e\u0432\u044b\u0435",
         ])
-        for doc in docs[:4]:
+        self.assertNotIn("\u0410\u0432\u0442\u043e \u0438\u0433\u0440\u043e\u0432\u044b\u0435", remarks)
+        for doc in docs[:3]:
             self.assertEqual(doc["routing"]["rules"][0]["balancerTag"], "balancer")
             self.assertEqual(doc["routing"]["balancers"][0]["strategy"]["type"], "leastPing")
             self.assertIn("burstObservatory", doc)
         self.assertEqual(len(docs[0]["outbounds"]) - 2, 5)
         self.assertEqual(len(docs[1]["outbounds"]) - 2, 1)
         self.assertEqual(len(docs[2]["outbounds"]) - 2, 3)
-        self.assertEqual(len(docs[3]["outbounds"]) - 2, 1)
-        self.assertEqual(docs[4]["routing"]["rules"][0]["outboundTag"], "proxy")
+        self.assertEqual(docs[3]["routing"]["rules"][0]["outboundTag"], "proxy")
 
     def test_hy2_obfs_mask(self):
         import json

@@ -6,7 +6,9 @@ import sqlite3
 import ssl
 import struct
 import subprocess
+import tempfile
 import time
+import urllib.parse
 import urllib.request
 
 XUI_DB = "/etc/x-ui/x-ui.db"
@@ -15,6 +17,11 @@ SUB_FILE = "/var/www/xray-sub/sub.txt"
 SUB_MIN_ENTRIES = 3
 RU_HOST = "root@10.10.10.1"
 RU_KEY = "/root/.ssh/id_suicide"
+XRAY = "/usr/local/x-ui/bin/xray-linux-amd64"
+TLS_HOST = "game.37.114.46.113.sslip.io"
+TLS_MIN_DAYS = 14
+IP_DE = "37.114.46.113"
+IP_RU = "185.105.117.230"
 RU_SERVICES = {
     "danyvpn-ru-reality": "xray RU",
     "sing-box": "sing-box RU",
@@ -24,6 +31,9 @@ RU_SERVICES = {
 RU_PORTS = {
     443: "Caddy RU",
     2101: "вход RU",
+    2102: "игровой VLESS RU",
+    2103: "игровой VMess RU",
+    2104: "игровой Trojan RU",
 }
 
 SERVICES = {
@@ -48,37 +58,36 @@ CONTAINERS = {
     "suicide_tor": "suicide tor",
     "suicide_mariadb": "suicide db",
     "suicide_i2pd": "suicide i2pd",
-    "notion_ai_service": "notion ai",
     "shironet-db-1": "shironet db",
 }
 
 TCP_PORTS = {
-    2053: "Сервер 1",
-    2088: "Сервер 2",
-    2091: "Сервер 3",
-    2094: "Сервер 4",
-    2089: "Сервер 5",
-    2090: "Сервер 6",
-    2092: "Сервер 7",
+    2053: "VMess",
+    2088: "VLESS",
+    2092: "Trojan",
+    2094: "Reality",
     443: "TLS вход",
     2087: "подписка http",
     8443: "MTProto",
+    2101: "Игровой VLESS",
+    2102: "Игровой VMess",
+    2103: "Игровой Trojan",
 }
 
 UDP_PORTS = {
-    2097: "Игровой hy2",
+    2096: "Игровой TUIC",
+    2097: "Игровой Hysteria2",
 }
 
 SERVERS = {
-    2053: "Сервер 1",
-    2088: "Сервер 2",
-    2091: "Сервер 3",
-    2094: "Сервер 4",
-    2089: "Сервер 5",
-    2090: "Сервер 6",
-    2092: "Сервер 7",
-    2097: "Игровой hy2",
-    2101: "Игровой ws",
+    2053: "VMess",
+    2088: "VLESS",
+    2092: "Trojan",
+    2094: "Reality",
+    2097: "Игровой Hysteria2",
+    2101: "Игровой VLESS",
+    2102: "Игровой VMess",
+    2103: "Игровой Trojan",
 }
 
 HTTP_CHECKS = {
@@ -195,6 +204,110 @@ def _ru_checks():
     return state, problems
 
 
+def _wait_port(port, timeout=8):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            socket.create_connection(("127.0.0.1", port), 0.3).close()
+            return True
+        except OSError:
+            time.sleep(0.2)
+    return False
+
+
+def _exit_links():
+    import links
+    con = sqlite3.connect("file:%s?mode=ro" % XUI_DB, uri=True)
+    con.row_factory = sqlite3.Row
+    try:
+        row = con.execute(
+            "select uuid, flow from clients where enable=1 and uuid <> '' order by id limit 1"
+        ).fetchone()
+        if not row:
+            return []
+        return links.own_links(links.read_inbounds(con), links.load_enc(),
+                               row["uuid"], flow=row["flow"] or "")
+    finally:
+        con.close()
+
+
+def _exit_checks():
+    import happ
+
+    picks = []
+    try:
+        for link in _exit_links():
+            label = urllib.parse.unquote(link.split("#", 1)[1]) if "#" in link else ""
+            if "\u0418\u0433\u0440\u043E\u0432\u043E\u0439 Hysteria2" in label and "\U0001F1E9\U0001F1EA" in label:
+                picks.append(("de_hy2", "DE Hysteria2", link, IP_DE))
+            elif "\u0431\u0435\u043B\u044B\u0435 \u0441\u043F\u0438\u0441\u043A\u0438" in label \
+                    and "\u0418\u0433\u0440\u043E\u0432\u043E\u0439" not in label:
+                picks.append(("ru_white", "RU белые списки", link, IP_RU))
+    except Exception as exc:
+        return {}, ["выход: %s" % exc]
+    state = {}
+    problems = []
+    for index, (key, label, link, expected) in enumerate(picks):
+        proxy = None
+        for prefix, func in happ.CONVERTERS:
+            if link.startswith(prefix):
+                proxy = func(link)
+                break
+        if not proxy:
+            state[key] = False
+            problems.append("выход %s: не удалось разобрать" % label)
+            continue
+        cfg = happ._base("test", [proxy, happ.DIRECT, happ.BLOCK],
+                         [{"type": "field", "network": "tcp,udp", "outboundTag": "proxy"}])
+        port = 39080 + index * 10
+        for offset, inbound in enumerate(cfg["inbounds"]):
+            inbound["port"] = port + offset
+        fd, path = tempfile.mkstemp(suffix=".json")
+        os.close(fd)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False)
+        proc = subprocess.Popen([XRAY, "run", "-config", path],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            if not _wait_port(port):
+                state[key] = False
+                problems.append("выход %s: xray не запустился" % label)
+                continue
+            r = subprocess.run(
+                ["curl", "-s", "-m", "15", "--socks5-hostname", "127.0.0.1:%d" % port,
+                 "https://api.ipify.org"],
+                capture_output=True, text=True, timeout=20,
+            )
+            ip = r.stdout.strip()
+            state[key] = ip == expected
+            if ip != expected:
+                problems.append("выход %s: %s вместо %s" % (label, ip or "нет ответа", expected))
+        except Exception as exc:
+            state[key] = False
+            problems.append("выход %s: %s" % (label, exc))
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(5)
+            except Exception:
+                proc.kill()
+            os.unlink(path)
+    return state, problems
+
+
+def _cert_check():
+    try:
+        context = ssl.create_default_context()
+        with socket.create_connection((TLS_HOST, 443), timeout=6) as raw:
+            with context.wrap_socket(raw, server_hostname=TLS_HOST) as tls:
+                cert = tls.getpeercert()
+        left = (ssl.cert_time_to_seconds(cert["notAfter"]) - time.time()) / 86400
+        ok = left >= TLS_MIN_DAYS
+        return ok, "сертификат TLS: осталось %.0f дн" % left
+    except Exception as exc:
+        return False, "сертификат TLS: %s" % exc
+
+
 def gather():
     state = {}
     problems = []
@@ -232,6 +345,15 @@ def gather():
         state["http:" + label] = ok
         if not ok:
             problems.append("проверка: " + label)
+
+    exit_state, exit_problems = _exit_checks()
+    state.update(exit_state)
+    problems.extend(exit_problems)
+
+    cert_ok, cert_text = _cert_check()
+    state["cert:tls"] = cert_ok
+    if not cert_ok:
+        problems.append(cert_text)
 
     sub_count = _sub_entries()
     sub_ok = sub_count >= SUB_MIN_ENTRIES
@@ -346,6 +468,10 @@ def label_of(key):
         if sub == "tcp":
             return "RU порт %s (%s)" % (value, RU_PORTS.get(int(value), ""))
         return "RU " + name
+    if kind == "cert":
+        return "сертификат TLS"
+    if kind == "exit":
+        return "выход " + name
     if kind == "net":
         return "интерфейс " + name
     if kind == "dns":

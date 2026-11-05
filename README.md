@@ -31,12 +31,12 @@ backup.py копирует базы danyvpn.db и x-ui.db в /opt/DanyVPN/backup
 
 ## Связанные сервисы
 
-- x-ui: панель и xray. TCP 2053 vmess ws, 2088 vless ws, 2091 vless xhttp, 2094 vless reality, 2089 vless ws, 2090 vless xhttp, 2092 trojan ws, 2101 игровой ws (за Caddy 443)
-- sing-box: hysteria2 udp 2097 (игровой), конфиг /etc/sing-box
-- RU 185.105.117.230: VLESS WS TLS 2101 напрямую и 443 через Caddy (vpn.yukino.my, path /ru), игровой 2102 через Caddy (path /g2), hysteria2 udp 2097-2099 и игровой 2111, сервис danyvpn-ru-reality
+- x-ui: панель и xray. TCP 2053 vmess ws, 2088 vless ws, 2092 trojan ws, 2094 vless reality, игровые 2101 vless, 2102 vmess, 2103 trojan (за Caddy 443)
+- sing-box: hysteria2 udp 2097 (игровой), tuic udp 2096 (игровой), конфиг /etc/sing-box
+- RU 185.105.117.230: VLESS WS TLS 443 через Caddy (vpn.yukino.my, path /ru), игровые 2102 vless, 2103 vmess, 2104 trojan (paths /g2, /gm, /gt), hysteria2 udp 2111 и tuic udp 2112, сервис danyvpn-ru-reality
 - mtprotoproxy: MTProto прокси для Telegram, tcp 8443, /opt/mtprotoproxy
 - unbound: обычный DNS 37.114.46.113:53, DoT dns.37.114.46.113.sslip.io:853, DoH https://dns.37.114.46.113.sslip.io/dns-query, апстримы Cloudflare с фоллбеком на Google и Яндекс, конфиг /etc/unbound/unbound.conf.d/DanyVPN.conf, сертификат копируется из Caddy через unbound-cert.path
-- caddy: :443 TLS терминация для 2053/2088/2089/2090/2091/2092/2101, конфиг /etc/caddy/Caddyfile
+- caddy: :443 TLS терминация для 2053/2088/2092/2101/2102/2103 и подписки /s/, конфиг /etc/caddy/Caddyfile
 - danyvpn-web: Flask/gunicorn на 127.0.0.1:2087, отдаёт подписки и сайт
 - TLS для VPN-профилей: напрямую game.37.114.46.113.sslip.io:443, Caddy с сертификатом Let's Encrypt, без quick tunnel
 - cloudpub: https://danyvpn.cloudpub.ru, туннель на 127.0.0.1:2087
@@ -55,7 +55,7 @@ Caddy на 443 обслуживает 2089/2090/2092/2093 и чужие доме
 - /sub, /sub.txt — общая подписка
 - /game, /game.txt — только игровые серверы
 - /s/<sub_id> — персональная подписка (только inbound, куда привязан клиент)
-- /s/<sub_id>/clash, /s/<sub_id>/mihomo — Clash-подписка с группами Авто, Авто белые списки, Авто черные списки, Авто игровые (url-test)
+- /s/<sub_id>/clash, /s/<sub_id>/mihomo — Clash-подписка с группами Авто, Авто белые списки, Авто черные списки (url-test)
 - Clash-клиенты получают Clash-подписку по основному адресу автоматически
 - /s/<sub_id>/json, /s/<sub_id>/happ — JSON-подписка Happ с теми же группами Авто (leastPing)
 - Happ получает JSON-подписку по основному адресу автоматически

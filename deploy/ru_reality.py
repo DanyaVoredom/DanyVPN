@@ -96,15 +96,23 @@ def build_config():
         port = game.get("port")
         if not path or not port:
             continue
+        proto = (game.get("protocol") or "vless").lower()
+        if proto == "vmess":
+            settings = {"clients": [{"id": c["id"], "email": c["email"]} for c in clients]}
+        elif proto == "trojan":
+            settings = {"clients": [{"password": c["id"], "email": c["email"]} for c in clients]}
+        else:
+            settings = {"clients": clients, "decryption": "none"}
+            proto = "vless"
         stream = stream_settings(sec)
         stream["wsSettings"] = {"path": path}
         inbounds.append({
             "listen": "0.0.0.0",
             "port": int(port),
-            "protocol": "vless",
-            "settings": {"clients": clients, "decryption": "none"},
+            "protocol": proto,
+            "settings": settings,
             "streamSettings": stream,
-            "tag": "ru-game-%d" % int(port),
+            "tag": "ru-game-%s-%d" % (proto, int(port)),
         })
     cfg = {
         "log": {"loglevel": "warning"},

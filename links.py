@@ -35,29 +35,17 @@ def _vpn_addr():
     return SERVER_HOST
 
 LABELS = {
-    2053: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440",
-    2088: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440",
-    2091: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440",
-    2089: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440",
-    2090: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440",
-    2092: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440",
+    2053: "\U0001F1E9\U0001F1EA VMess",
+    2088: "\U0001F1E9\U0001F1EA VLESS",
+    2092: "\U0001F1E9\U0001F1EA Trojan",
     2094: "\U0001F1E9\U0001F1EA Reality (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
-    2093: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
-    2101: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
-    2102: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
-    2103: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
-    2104: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
-    2105: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
-    2106: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
-    53065: "\U0001F1E9\U0001F1EA \u0421\u0435\u0440\u0432\u0435\u0440",
-    2098: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
-    2097: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
-    2095: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439",
+    2101: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 VLESS (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
+    2102: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 VMess (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
+    2103: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 Trojan (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
+    2097: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 Hysteria2 (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
+    2096: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 TUIC (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
 }
-MAIN_ORDER = [
-    2053, 2088, 2091, 2094, 2089, 2090, 2092, 53065, 2095, 2097, 2098,
-    2101, 2102, 2103, 2104, 2105, 2106,
-]
+MAIN_ORDER = [2053, 2088, 2092, 2101, 2102, 2103, 2097, 2096]
 
 
 def load_enc():
@@ -107,21 +95,13 @@ def _vmess(port, uuid, stream, tls_name=None, host=None, out_port=None):
 
 
 
-def _trojan_ws_tls443(pwd, stream, tls_name, port=443):
+def _trojan_ws_tls443(pwd, stream, tls_name, port=443, label_port=None):
     ws = stream.get("wsSettings") or {}
     params = {"type": "ws", "path": ws.get("path") or "/", "host": tls_name,
               "security": "tls", "sni": tls_name}
     q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
-    label = urllib.parse.quote(LABELS.get(2092, "port 2092"))
+    label = urllib.parse.quote(LABELS.get(label_port or 2092, "port %d" % (label_port or 2092)))
     return "trojan://%s@%s:%d?%s#%s" % (pwd, _vpn_addr(), port, q, label)
-
-def _vless_ws_tls443(uuid, stream, tls_name, port=443):
-    ws = stream.get("wsSettings") or {}
-    params = {"encryption": "none", "type": "ws", "path": ws.get("path") or "/",
-              "host": tls_name, "security": "tls", "sni": tls_name}
-    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
-    label = urllib.parse.quote(LABELS.get(2089, "port 2089"))
-    return "vless://%s@%s:%d?%s#%s" % (uuid, _vpn_addr(), port, q, label)
 
 def _vless_ws(port, uuid, stream, enc, tls_name=None, host=None, out_port=None, mux=False):
     ws = stream.get("wsSettings") or {}
@@ -136,29 +116,6 @@ def _vless_ws(port, uuid, stream, enc, tls_name=None, host=None, out_port=None, 
     label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
     addr = _vpn_addr() if tls_name else (host or SERVER_HOST)
     return "vless://%s@%s:%d?%s#%s" % (uuid, addr, out_port or port, q, label)
-
-
-def _vless_xhttp(port, uuid, stream, enc, tls_name=None, alpn=None, host=None, out_port=None):
-    xs = stream.get("xhttpSettings") or {}
-    params = {"encryption": enc, "type": "xhttp", "path": xs.get("path") or "/"}
-    if tls_name:
-        params["host"] = tls_name
-        params["security"] = "tls"
-        params["sni"] = tls_name
-        if alpn:
-            params["alpn"] = alpn
-        params["mode"] = "auto"
-    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
-    label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
-    addr = _vpn_addr() if tls_name else (host or SERVER_HOST)
-    return "vless://%s@%s:%d?%s#%s" % (uuid, addr, out_port or port, q, label)
-
-
-def _vless_tcp(port, uuid):
-    params = {"encryption": "none", "security": "none", "type": "tcp", "headerType": "none"}
-    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
-    label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
-    return "vless://%s@%s:%d?%s#%s" % (uuid, ORIGIN_HOST, port, q, label)
 
 
 def _vless_reality_at(host, port, uuid, stream, flow="", label=None):
@@ -203,9 +160,10 @@ def _ru_links(uuid):
         }
     host = item.get("host") or RU_HOST
     base_label = item.get("label") or "\U0001F1F7\U0001F1FA \u0421\u0435\u0440\u0432\u0435\u0440"
-    entries = [(int(item["port"]), base_label)]
     if item.get("alt_port"):
-        entries.append((int(item["alt_port"]), item.get("alt_label") or base_label))
+        entries = [(int(item["alt_port"]), item.get("alt_label") or base_label)]
+    else:
+        entries = [(int(item["port"]), base_label)]
     out = []
     for port, label in entries:
         entry = dict(params)
@@ -219,6 +177,16 @@ def _ru_links(uuid):
 def _ru_link(uuid):
     found = _ru_links(uuid)
     return found[0] if found else None
+
+
+RU_GAME_LABELS = {
+    "vless": "\U0001F1F7\U0001F1FA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 VLESS"
+             " (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
+    "vmess": "\U0001F1F7\U0001F1FA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 VMess"
+             " (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
+    "trojan": "\U0001F1F7\U0001F1FA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 Trojan"
+              " (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
+}
 
 
 def _ru_game_links(uuid):
@@ -237,14 +205,32 @@ def _ru_game_links(uuid):
         path = game.get("path")
         if not path:
             continue
+        proto = (game.get("protocol") or "vless").lower()
+        label = game.get("label") or RU_GAME_LABELS.get(proto, RU_GAME_LABELS["vless"])
+        if proto == "vmess":
+            payload = {
+                "v": "2", "ps": label, "add": host, "port": "443",
+                "id": uuid, "aid": "0", "scy": "auto", "net": "ws", "type": "none",
+                "host": sni, "path": path, "tls": "tls", "sni": sni,
+                "alpn": "http/1.1",
+            }
+            out.append("vmess://" + base64.b64encode(
+                json.dumps(payload, ensure_ascii=False).encode("utf-8")).decode("ascii"))
+            continue
+        if proto == "trojan":
+            params = {
+                "security": "tls", "sni": sni, "fp": "chrome", "type": "ws",
+                "host": sni, "path": path, "alpn": "http/1.1",
+            }
+            q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+            out.append("trojan://%s@%s:443?%s#%s" % (
+                uuid, host, q, urllib.parse.quote(label)))
+            continue
         params = {
             "encryption": "none", "security": "tls", "sni": sni, "fp": "chrome",
             "type": "ws", "host": sni, "path": path, "alpn": "http/1.1",
         }
         q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
-        label = game.get("label") or (
-            "\U0001F1F7\U0001F1FA \u0418\u0433\u0440\u043E\u0432\u043E\u0439"
-            " (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)")
         out.append("vless://%s@%s:443?%s#%s" % (uuid, host, q, urllib.parse.quote(label)))
     return out
 
@@ -258,8 +244,26 @@ def _ru_hy2_links():
     out = []
     for item in items:
         port = item.get("port")
+        if not port or item.get("enabled") is False:
+            continue
+        label = item.get("label") or "\U0001F1F7\U0001F1FA \u0421\u0435\u0440\u0432\u0435\u0440 %d" % port
+        server = item.get("server") or RU_HOST
+        if item.get("type") == "tuic":
+            uuid = item.get("uuid")
+            pwd = item.get("password")
+            if not uuid or not pwd:
+                continue
+            params = {
+                "congestion_control": item.get("congestion_control") or "bbr",
+                "alpn": item.get("alpn") or "h3",
+                "sni": item.get("sni") or "",
+            }
+            q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+            out.append("tuic://%s:%s@%s:%d?%s#%s" % (
+                uuid, pwd, server, port, q, urllib.parse.quote(label)))
+            continue
         pwd = item.get("password")
-        if not port or not pwd:
+        if not pwd:
             continue
         params = {}
         if item.get("sni"):
@@ -269,9 +273,8 @@ def _ru_hy2_links():
         if item.get("obfs_password"):
             params["obfs-password"] = item["obfs_password"]
         q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
-        label = item.get("label") or "\U0001F1F7\U0001F1FA \u0421\u0435\u0440\u0432\u0435\u0440 %d" % port
         out.append("hysteria2://%s@%s:%d/?%s#%s" % (
-            pwd, item.get("server") or RU_HOST, port, q, urllib.parse.quote(label)))
+            pwd, server, port, q, urllib.parse.quote(label)))
     return out
 
 
@@ -345,36 +348,28 @@ def build_links(inbounds, enc, uuid, flow="", allow=None):
         links[2053] = _vmess(2053, uuid, inbounds[2053]["stream"], tls_name=TLS_NAME, out_port=443)
     if 2088 in inbounds and uuid and enc.get("2088") and (allow is None or 2088 in allow):
         links[2088] = _vless_ws(2088, uuid, inbounds[2088]["stream"], enc["2088"]["enc"], tls_name=TLS_NAME, out_port=443)
-    if 2091 in inbounds and uuid and enc.get("2091") and (allow is None or 2091 in allow):
-        links[2091] = _vless_ws(2091, uuid, inbounds[2091]["stream"], enc["2091"]["enc"], tls_name=TLS_NAME, out_port=443)
-    if 2090 in inbounds and uuid and (allow is None or 2090 in allow):
-        ts_name = TLS_NAME
-        links[2090] = _vless_ws(2090, uuid, inbounds[2090]["stream"], "none", tls_name=ts_name, out_port=443)
     if 2092 in inbounds and uuid and (allow is None or 2092 in allow):
-        ts_name = TLS_NAME
-        links[2092] = _trojan_ws_tls443(uuid, inbounds[2092]["stream"], ts_name)
-    if 2089 in inbounds and uuid and (allow is None or 2089 in allow):
-        ts_name = TLS_NAME
-        links[2089] = _vless_ws_tls443(uuid, inbounds[2089]["stream"], ts_name)
+        links[2092] = _trojan_ws_tls443(uuid, inbounds[2092]["stream"], TLS_NAME)
     if 2094 in inbounds and uuid and (allow is None or 2094 in allow):
         links[2094] = _vless_reality_at(
             ORIGIN_HOST, 2094, uuid, inbounds[2094]["stream"], flow=flow or REALITY_FLOW,
             label=LABELS.get(2094))
-    if 2093 in inbounds and uuid and (allow is None or 2093 in allow):
-        links[2093] = _vless_ws(2093, uuid, inbounds[2093]["stream"], "none", tls_name=TLS_NAME, out_port=443)
-    for gp in (2101, 2102, 2103, 2104, 2105, 2106):
-        if gp in inbounds and uuid and (allow is None or gp in allow):
-            links[gp] = _vless_ws(gp, uuid, inbounds[gp]["stream"], "none", tls_name=TLS_NAME, out_port=443)
-    if 53065 in inbounds and uuid and (allow is None or 53065 in allow):
-        links[53065] = _vless_tcp(53065, uuid)
+    if 2101 in inbounds and uuid and (allow is None or 2101 in allow):
+        links[2101] = _vless_ws(2101, uuid, inbounds[2101]["stream"], "none",
+                                tls_name=TLS_NAME, out_port=443)
+    if 2102 in inbounds and uuid and (allow is None or 2102 in allow):
+        links[2102] = _vmess(2102, uuid, inbounds[2102]["stream"],
+                             tls_name=TLS_NAME, out_port=443)
+    if 2103 in inbounds and uuid and (allow is None or 2103 in allow):
+        links[2103] = _trojan_ws_tls443(uuid, inbounds[2103]["stream"], TLS_NAME,
+                                        label_port=2103)
     if links:
-        for hp in (2098, 2097):
-            h = _hysteria2(hp)
-            if h:
-                links[hp] = h
-        t = _tuic(2095)
+        h = _hysteria2(2097)
+        if h:
+            links[2097] = h
+        t = _tuic(2096)
         if t:
-            links[2095] = t
+            links[2096] = t
     for p in DROP_PORTS:
         links.pop(p, None)
     return links
