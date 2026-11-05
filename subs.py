@@ -7,7 +7,7 @@ import uuid
 XUI_DB = "/etc/x-ui/x-ui.db"
 REALITY_PORT = 2094
 REALITY_FLOW = "xtls-rprx-vision"
-PUBLIC_PORTS = (2053, 2088, 2091, 2093, 2094, 2089, 2090, 2092, 2101, 2102, 2103, 2104, 2105, 2106)
+PUBLIC_PORTS = (2053, 2088, 2092, 2094)
 
 
 def _token(n=16):

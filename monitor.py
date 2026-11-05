@@ -32,9 +32,6 @@ RU_SERVICES = {
 RU_PORTS = {
     443: "Caddy RU",
     2101: "вход RU",
-    2102: "игровой VLESS RU",
-    2103: "игровой VMess RU",
-    2104: "игровой Trojan RU",
 }
 
 SERVICES = {
@@ -70,9 +67,6 @@ TCP_PORTS = {
     443: "TLS вход",
     2087: "подписка http",
     8443: "MTProto",
-    2101: "Игровой VLESS",
-    2102: "Игровой VMess",
-    2103: "Игровой Trojan",
 }
 
 UDP_PORTS = {
@@ -86,9 +80,6 @@ SERVERS = {
     2092: "Trojan",
     2094: "Reality",
     2097: "Игровой Hysteria2",
-    2101: "Игровой VLESS",
-    2102: "Игровой VMess",
-    2103: "Игровой Trojan",
 }
 
 HTTP_CHECKS = {

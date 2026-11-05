@@ -39,13 +39,10 @@ LABELS = {
     2088: "\U0001F1E9\U0001F1EA VLESS",
     2092: "\U0001F1E9\U0001F1EA Trojan",
     2094: "\U0001F1E9\U0001F1EA Reality (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
-    2101: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 VLESS",
-    2102: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 VMess",
-    2103: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 Trojan",
     2097: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 Hysteria2 (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0443\u0435\u0442\u0441\u044F)",
     2096: "\U0001F1E9\U0001F1EA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 TUIC",
 }
-MAIN_ORDER = [2053, 2088, 2092, 2101, 2102, 2103, 2097, 2096]
+MAIN_ORDER = [2053, 2088, 2092, 2097, 2096]
 
 
 def load_enc():
@@ -179,59 +176,6 @@ def _ru_link(uuid):
     return found[0] if found else None
 
 
-RU_GAME_LABELS = {
-    "vless": "\U0001F1F7\U0001F1FA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 VLESS",
-    "vmess": "\U0001F1F7\U0001F1FA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 VMess",
-    "trojan": "\U0001F1F7\U0001F1FA \u0418\u0433\u0440\u043E\u0432\u043E\u0439 Trojan",
-}
-
-
-def _ru_game_links(uuid):
-    try:
-        with open(RU_REALITY_FILE, encoding="utf-8") as f:
-            item = json.load(f)
-    except Exception:
-        return []
-    games = item.get("games") or []
-    if not uuid or not games:
-        return []
-    sni = item.get("sni") or ""
-    host = item.get("host") or RU_HOST
-    out = []
-    for game in games:
-        path = game.get("path")
-        if not path:
-            continue
-        proto = (game.get("protocol") or "vless").lower()
-        label = game.get("label") or RU_GAME_LABELS.get(proto, RU_GAME_LABELS["vless"])
-        if proto == "vmess":
-            payload = {
-                "v": "2", "ps": label, "add": host, "port": "443",
-                "id": uuid, "aid": "0", "scy": "auto", "net": "ws", "type": "none",
-                "host": sni, "path": path, "tls": "tls", "sni": sni,
-                "alpn": "http/1.1",
-            }
-            out.append("vmess://" + base64.b64encode(
-                json.dumps(payload, ensure_ascii=False).encode("utf-8")).decode("ascii"))
-            continue
-        if proto == "trojan":
-            params = {
-                "security": "tls", "sni": sni, "fp": "chrome", "type": "ws",
-                "host": sni, "path": path, "alpn": "http/1.1",
-            }
-            q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
-            out.append("trojan://%s@%s:443?%s#%s" % (
-                uuid, host, q, urllib.parse.quote(label)))
-            continue
-        params = {
-            "encryption": "none", "security": "tls", "sni": sni, "fp": "chrome",
-            "type": "ws", "host": sni, "path": path, "alpn": "http/1.1",
-        }
-        q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
-        out.append("vless://%s@%s:443?%s#%s" % (uuid, host, q, urllib.parse.quote(label)))
-    return out
-
-
 def _ru_hy2_links():
     try:
         with open(RU_HY2_FILE, encoding="utf-8") as f:
@@ -282,7 +226,6 @@ def own_links(inbounds, enc, uuid, flow="", allow=None):
     if primary:
         out.append(primary)
     out.extend(_ru_links(uuid))
-    out.extend(_ru_game_links(uuid))
     out.extend(_ru_hy2_links())
     out.extend(order(built))
     return out
@@ -351,15 +294,6 @@ def build_links(inbounds, enc, uuid, flow="", allow=None):
         links[2094] = _vless_reality_at(
             ORIGIN_HOST, 2094, uuid, inbounds[2094]["stream"], flow=flow or REALITY_FLOW,
             label=LABELS.get(2094))
-    if 2101 in inbounds and uuid and (allow is None or 2101 in allow):
-        links[2101] = _vless_ws(2101, uuid, inbounds[2101]["stream"], "none",
-                                tls_name=TLS_NAME, out_port=443)
-    if 2102 in inbounds and uuid and (allow is None or 2102 in allow):
-        links[2102] = _vmess(2102, uuid, inbounds[2102]["stream"],
-                             tls_name=TLS_NAME, out_port=443)
-    if 2103 in inbounds and uuid and (allow is None or 2103 in allow):
-        links[2103] = _trojan_ws_tls443(uuid, inbounds[2103]["stream"], TLS_NAME,
-                                        label_port=2103)
     if links:
         h = _hysteria2(2097)
         if h:
