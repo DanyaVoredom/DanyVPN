@@ -31,7 +31,7 @@ SERVICES = {
     "caddy": "Caddy",
     "cloudpub": "CloudPub",
     "sing-box": "sing-box",
-    "mtg": "MTProto прокси",
+    "mtprotoproxy": "MTProto прокси",
     "danyvpn": "бот",
     "danyvpn-web": "веб-фронт",
     "docker": "Docker",

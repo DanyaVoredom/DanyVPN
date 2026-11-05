@@ -34,7 +34,7 @@ backup.py копирует базы danyvpn.db и x-ui.db в /opt/DanyVPN/backup
 - x-ui: панель и xray. TCP 2053 vmess ws, 2088 vless ws, 2091 vless xhttp, 2094 vless reality, 2089 vless ws, 2090 vless xhttp, 2092 trojan ws, 2101-2106 игровые ws (за Caddy 443)
 - sing-box: hysteria2 udp 2098 и 2097, tuic v5 udp 2095, конфиг /etc/sing-box
 - RU 185.105.117.230: VLESS WS TLS 2101 напрямую и 443 через Caddy (vpn.yukino.my, path /ru), hysteria2 udp 2097-2099, сервис danyvpn-ru-reality
-- mtg: MTProto прокси для Telegram, tcp 8443, конфиг /etc/mtg/config.toml
+- mtprotoproxy: MTProto прокси для Telegram, tcp 8443, /opt/mtprotoproxy
 - unbound: обычный DNS 37.114.46.113:53, DoT dns.37.114.46.113.sslip.io:853, DoH https://dns.37.114.46.113.sslip.io/dns-query, апстримы Cloudflare с фоллбеком на Google и Яндекс, конфиг /etc/unbound/unbound.conf.d/DanyVPN.conf, сертификат копируется из Caddy через unbound-cert.path
 - caddy: :443 TLS терминация для 2053/2088/2089/2090/2091/2092/2101-2106, конфиг /etc/caddy/Caddyfile
 - danyvpn-web: Flask/gunicorn на 127.0.0.1:2087, отдаёт подписки и сайт
