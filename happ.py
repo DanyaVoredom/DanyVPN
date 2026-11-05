@@ -3,6 +3,12 @@ import json
 import urllib.parse
 
 AUTO_NAME = "\u0410\u0432\u0442\u043e"
+AUTO_GROUPS = (
+    ("\u0410\u0432\u0442\u043e", None),
+    ("\u0410\u0432\u0442\u043e \u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", "white"),
+    ("\u0410\u0432\u0442\u043e \u0447\u0435\u0440\u043d\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", "black"),
+    ("\u0410\u0432\u0442\u043e \u0438\u0433\u0440\u043e\u0432\u044b\u0435", "game"),
+)
 TEST_URL = "https://www.gstatic.com/generate_204"
 
 DIRECT = {"tag": "direct", "protocol": "freedom", "settings": {"redirect": "", "noises": []}}
@@ -268,14 +274,22 @@ def _base(remark, outbounds, rules):
     }
 
 
-def _auto(proxies):
+def _category(remark):
+    if "\u0418\u0433\u0440\u043e\u0432\u043e\u0439" in remark:
+        return "game"
+    if "\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438" in remark:
+        return "white"
+    return "black"
+
+
+def _auto(proxies, name=AUTO_NAME):
     members = []
     for index, proxy in enumerate(proxies, 1):
         member = dict(proxy)
         member["tag"] = "bal-%d" % index
         members.append(member)
     rules = [{"type": "field", "network": "tcp,udp", "balancerTag": "balancer"}]
-    config = _base(AUTO_NAME, members + [DIRECT, BLOCK], rules)
+    config = _base(name, members + [DIRECT, BLOCK], rules)
     config["routing"]["balancers"] = [{
         "tag": "balancer",
         "selector": ["bal-"],
@@ -297,7 +311,7 @@ def _auto(proxies):
 
 
 def subscription(links):
-    proxies = []
+    items = []
     names = set()
     configs = []
     for link in links:
@@ -316,10 +330,15 @@ def subscription(links):
                 [proxy, DIRECT, BLOCK],
                 [{"type": "field", "network": "tcp,udp", "outboundTag": "proxy"}],
             )
-            proxies.append(proxy)
+            items.append((remark, proxy))
             configs.append(config)
             break
-    if not proxies:
+    if not items:
         return ""
-    configs.append(_auto(proxies))
-    return json.dumps(configs, indent=2, ensure_ascii=False) + "\n"
+    autos = []
+    for name, kind in AUTO_GROUPS:
+        members = [proxy for remark, proxy in items
+                   if kind is None or _category(remark) == kind]
+        if members:
+            autos.append(_auto(members, name))
+    return json.dumps(autos + configs, indent=2, ensure_ascii=False) + "\n"

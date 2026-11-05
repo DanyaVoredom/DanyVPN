@@ -221,6 +221,32 @@ def _ru_link(uuid):
     return found[0] if found else None
 
 
+def _ru_game_links(uuid):
+    try:
+        with open(RU_REALITY_FILE, encoding="utf-8") as f:
+            item = json.load(f)
+    except Exception:
+        return []
+    games = item.get("games") or []
+    if not uuid or not games:
+        return []
+    sni = item.get("sni") or ""
+    host = item.get("host") or RU_HOST
+    out = []
+    for game in games:
+        path = game.get("path")
+        if not path:
+            continue
+        params = {
+            "encryption": "none", "security": "tls", "sni": sni, "fp": "chrome",
+            "type": "ws", "host": sni, "path": path, "alpn": "http/1.1",
+        }
+        q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+        label = game.get("label") or "\U0001F1F7\U0001F1FA \u0418\u0433\u0440\u043E\u0432\u043E\u0439"
+        out.append("vless://%s@%s:443?%s#%s" % (uuid, host, q, urllib.parse.quote(label)))
+    return out
+
+
 def _ru_hy2_links():
     try:
         with open(RU_HY2_FILE, encoding="utf-8") as f:
@@ -254,6 +280,7 @@ def own_links(inbounds, enc, uuid, flow="", allow=None):
     if primary:
         out.append(primary)
     out.extend(_ru_links(uuid))
+    out.extend(_ru_game_links(uuid))
     out.extend(_ru_hy2_links())
     out.extend(order(built))
     return out

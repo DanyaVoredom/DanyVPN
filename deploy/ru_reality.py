@@ -82,16 +82,33 @@ def build_config():
         ]
     finally:
         con.close()
-    cfg = {
-        "log": {"loglevel": "warning"},
-        "inbounds": [{
+    base = {
+        "listen": "0.0.0.0",
+        "port": int(sec["port"]),
+        "protocol": "vless",
+        "settings": {"clients": clients, "decryption": "none"},
+        "streamSettings": stream_settings(sec),
+        "tag": "ru-entry",
+    }
+    inbounds = [base]
+    for game in sec.get("games") or []:
+        path = game.get("path")
+        port = game.get("port")
+        if not path or not port:
+            continue
+        stream = stream_settings(sec)
+        stream["wsSettings"] = {"path": path}
+        inbounds.append({
             "listen": "0.0.0.0",
-            "port": int(sec["port"]),
+            "port": int(port),
             "protocol": "vless",
             "settings": {"clients": clients, "decryption": "none"},
-            "streamSettings": stream_settings(sec),
-            "tag": "ru-entry",
-        }],
+            "streamSettings": stream,
+            "tag": "ru-game-%d" % int(port),
+        })
+    cfg = {
+        "log": {"loglevel": "warning"},
+        "inbounds": inbounds,
         "outbounds": [{"protocol": "freedom", "tag": "direct"}],
     }
     return json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"

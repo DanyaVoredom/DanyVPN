@@ -154,6 +154,19 @@ class LinksTest(unittest.TestCase):
         self.assertIn("@185.105.117.230:443?", many[1])
         self.assertIn("alpn=http%2F1.1", many[1])
 
+    def test_ru_game_links(self):
+        self._write_ru({
+            "mode": "ws", "port": 2101, "host": "185.105.117.230",
+            "sni": "vpn.yukino.my", "path": "/ru", "label": "RU 1",
+            "games": [{"port": 2102, "path": "/g2"}, {"port": 2103, "path": "/g3"}],
+        })
+        games = self.links._ru_game_links("uuid-1")
+        self.assertEqual(len(games), 2)
+        self.assertIn("@185.105.117.230:443?", games[0])
+        self.assertIn("path=%2Fg2", games[0])
+        self.assertIn("alpn=http%2F1.1", games[0])
+        self.assertIn("%F0%9F%87%B7%F0%9F%87%BA", games[0])
+
     def test_own_links_include_both_servers(self):
         self._write_ru({"mode": "ws", "port": 2101, "sni": "vpn.yukino.my", "path": "/ru"})
         inbounds = {
@@ -188,17 +201,21 @@ class LinksTest(unittest.TestCase):
 
 
 class ClashTest(unittest.TestCase):
-    def test_auto_group(self):
+    def test_auto_groups(self):
         import clash
-        vless = ("vless://u@1.2.3.4:443?encryption=none&security=tls&type=ws"
-                 "&path=%2Fx&host=a.b&sni=a.b#Node")
+        white = ("vless://u@5.5.5.5:443?encryption=none&security=tls&type=ws"
+                 "&path=%2Fru&host=a.b&sni=a.b#\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438")
+        game = ("vless://u@6.6.6.6:443?encryption=none&security=tls&type=ws"
+                "&path=%2Fg2&host=a.b&sni=a.b#\u0418\u0433\u0440\u043e\u0432\u043e\u0439")
         hy2 = "hysteria2://p@5.6.7.8:443/?sni=a.b&obfs=salamander&obfs-password=q#Hy"
-        text = clash.subscription([vless, hy2])
+        text = clash.subscription([white, game, hy2])
         self.assertIn("url-test", text)
-        self.assertIn('"Auto"', text)
-        self.assertIn("MATCH,Auto", text)
-        self.assertIn('"Node"', text)
-        self.assertIn('"Hy"', text)
+        for name in ("\u0410\u0432\u0442\u043e", "\u0410\u0432\u0442\u043e \u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438",
+                     "\u0410\u0432\u0442\u043e \u0447\u0435\u0440\u043d\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438",
+                     "\u0410\u0432\u0442\u043e \u0438\u0433\u0440\u043e\u0432\u044b\u0435"):
+            self.assertIn('"%s"' % name, text)
+        self.assertIn("MATCH,\u0410\u0432\u0442\u043e", text)
+        self.assertLess(text.index('"\u0410\u0432\u0442\u043e"'), text.index('"\u0410\u0432\u0442\u043e \u0431\u0435\u043b\u044b\u0435'))
 
     def test_skip_unsupported(self):
         import clash
@@ -206,27 +223,41 @@ class ClashTest(unittest.TestCase):
 
 
 class HappTest(unittest.TestCase):
-    def test_auto_balancer(self):
+    def test_auto_balancers(self):
         import json
         import happ
-        vless = ("vless://u@1.2.3.4:443?encryption=none&security=tls&type=ws"
-                 "&path=%2Fx&host=a.b&sni=a.b#Node")
+        node = ("vless://u@1.2.3.4:443?encryption=none&security=tls&type=ws"
+                "&path=%2Fx&host=a.b&sni=a.b#Node")
+        white = ("vless://u@5.5.5.5:443?encryption=none&security=tls&type=ws"
+                 "&path=%2Fru&host=a.b&sni=a.b#\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438")
+        game = ("vless://u@6.6.6.6:443?encryption=none&security=tls&type=ws"
+                "&path=%2Fg2&host=a.b&sni=a.b#\u0418\u0433\u0440\u043e\u0432\u043e\u0439")
         hy2 = "hysteria2://p@5.6.7.8:443/?sni=a.b&obfs=salamander&obfs-password=q#Hy"
-        docs = json.loads(happ.subscription([vless, hy2]))
-        self.assertEqual(len(docs), 3)
-        auto = docs[-1]
-        self.assertEqual(auto["remarks"], "Авто")
-        self.assertEqual(auto["routing"]["balancers"][0]["strategy"]["type"], "leastPing")
-        self.assertEqual(auto["routing"]["rules"][0]["balancerTag"], "balancer")
-        self.assertIn("burstObservatory", auto)
-        self.assertEqual(docs[0]["routing"]["rules"][0]["outboundTag"], "proxy")
+        docs = json.loads(happ.subscription([node, white, game, hy2]))
+        remarks = [doc["remarks"] for doc in docs]
+        self.assertEqual(remarks[:4], [
+            "\u0410\u0432\u0442\u043e",
+            "\u0410\u0432\u0442\u043e \u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438",
+            "\u0410\u0432\u0442\u043e \u0447\u0435\u0440\u043d\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438",
+            "\u0410\u0432\u0442\u043e \u0438\u0433\u0440\u043e\u0432\u044b\u0435",
+        ])
+        for doc in docs[:4]:
+            self.assertEqual(doc["routing"]["rules"][0]["balancerTag"], "balancer")
+            self.assertEqual(doc["routing"]["balancers"][0]["strategy"]["type"], "leastPing")
+            self.assertIn("burstObservatory", doc)
+        self.assertEqual(len(docs[0]["outbounds"]) - 2, 4)
+        self.assertEqual(len(docs[1]["outbounds"]) - 2, 1)
+        self.assertEqual(len(docs[2]["outbounds"]) - 2, 2)
+        self.assertEqual(len(docs[3]["outbounds"]) - 2, 1)
+        self.assertEqual(docs[4]["routing"]["rules"][0]["outboundTag"], "proxy")
 
     def test_hy2_obfs_mask(self):
         import json
         import happ
         hy2 = "hysteria2://p@5.6.7.8:443/?sni=a.b&obfs=salamander&obfs-password=q#Hy"
         docs = json.loads(happ.subscription([hy2]))
-        mask = docs[0]["outbounds"][0]["streamSettings"]["finalmask"]["udp"][0]
+        doc = [d for d in docs if d["remarks"].startswith("Hy")][0]
+        mask = doc["outbounds"][0]["streamSettings"]["finalmask"]["udp"][0]
         self.assertEqual(mask["type"], "salamander")
         self.assertEqual(mask["settings"]["password"], "q")
 
