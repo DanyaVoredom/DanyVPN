@@ -34,6 +34,7 @@ RU_PORTS = {
     2101: "вход RU",
     2103: "VMess RU",
     2104: "Trojan RU",
+    2105: "Reality RU",
 }
 
 SERVICES = {

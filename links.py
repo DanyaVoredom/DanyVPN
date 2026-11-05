@@ -42,7 +42,7 @@ LABELS = {
     2097: "\U0001F1E9\U0001F1EA Hysteria2",
     2096: "\U0001F1E9\U0001F1EA TUIC",
 }
-MAIN_ORDER = [2053, 2088, 2092, 2097, 2096]
+MAIN_ORDER = [2094, 2053, 2088, 2092, 2097, 2096]
 
 
 def load_enc():
@@ -183,6 +183,28 @@ RU_GAME_LABELS = {
 }
 
 
+def _ru_reality_link(uuid):
+    try:
+        with open(RU_REALITY_FILE, encoding="utf-8") as f:
+            item = json.load(f)
+    except Exception:
+        return []
+    sec = item.get("reality") or {}
+    if not uuid or not sec.get("port") or not sec.get("public_key"):
+        return []
+    names = sec.get("server_names") or []
+    params = {
+        "encryption": "none", "security": "reality", "sni": names[0] if names else "",
+        "fp": "chrome", "pbk": sec["public_key"], "sid": sec.get("short_id") or "",
+        "type": "tcp", "headerType": "none", "flow": sec.get("flow") or REALITY_FLOW,
+    }
+    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+    label = sec.get("label") or "\U0001F1F7\U0001F1FA Reality"
+    host = item.get("host") or RU_HOST
+    return ["vless://%s@%s:%d?%s#%s" % (
+        uuid, host, int(sec["port"]), q, urllib.parse.quote(label))]
+
+
 def _ru_game_links(uuid):
     try:
         with open(RU_REALITY_FILE, encoding="utf-8") as f:
@@ -274,14 +296,11 @@ def _ru_hy2_links():
 
 def own_links(inbounds, enc, uuid, flow="", allow=None):
     built = build_links(inbounds, enc, uuid, flow=flow, allow=allow)
-    out = []
-    primary = built.pop(2094, None)
-    if primary:
-        out.append(primary)
+    out = order(built)
+    out.extend(_ru_reality_link(uuid))
     out.extend(_ru_links(uuid))
     out.extend(_ru_game_links(uuid))
     out.extend(_ru_hy2_links())
-    out.extend(order(built))
     return out
 
 

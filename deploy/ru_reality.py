@@ -114,6 +114,32 @@ def build_config():
             "streamSettings": stream,
             "tag": "ru-%s-%d" % (proto, int(port)),
         })
+    reality = sec.get("reality") or {}
+    if reality.get("port") and reality.get("private_key"):
+        flow = reality.get("flow") or "xtls-rprx-vision"
+        inbounds.append({
+            "listen": "0.0.0.0",
+            "port": int(reality["port"]),
+            "protocol": "vless",
+            "settings": {
+                "clients": [{"id": c["id"], "email": c["email"], "flow": flow}
+                            for c in clients],
+                "decryption": "none",
+            },
+            "streamSettings": {
+                "network": "tcp",
+                "security": "reality",
+                "realitySettings": {
+                    "show": False,
+                    "dest": reality.get("dest") or "ya.ru:443",
+                    "xver": 0,
+                    "serverNames": reality.get("server_names") or ["ya.ru"],
+                    "privateKey": reality["private_key"],
+                    "shortIds": [reality.get("short_id") or "", ""],
+                },
+            },
+            "tag": "ru-reality-%d" % int(reality["port"]),
+        })
     cfg = {
         "log": {"loglevel": "warning"},
         "inbounds": inbounds,

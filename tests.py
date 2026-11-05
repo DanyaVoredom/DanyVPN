@@ -165,6 +165,22 @@ class LinksTest(unittest.TestCase):
         many = self.links._ru_links("uuid-1")
         self.assertEqual(len(many), 1)
 
+    def test_ru_reality_link(self):
+        self._write_ru({
+            "host": "185.105.117.230",
+            "reality": {
+                "port": 2105, "public_key": "pk", "short_id": "ab",
+                "server_names": ["ya.ru"], "label": "RU Reality",
+            },
+        })
+        links = self.links._ru_reality_link("uuid-1")
+        self.assertEqual(len(links), 1)
+        self.assertTrue(links[0].startswith("vless://uuid-1@185.105.117.230:2105?"))
+        self.assertIn("security=reality", links[0])
+        self.assertIn("pbk=pk", links[0])
+        self.assertIn("sid=ab", links[0])
+        self.assertIn("flow=xtls-rprx-vision", links[0])
+
     def test_ru_game_links(self):
         self._write_ru({
             "mode": "ws", "port": 2101, "host": "185.105.117.230",
