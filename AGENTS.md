@@ -27,8 +27,8 @@
 - `deploy/ru_reality.py`: generates and deploys the RU xray config. It cannot run locally without the RU secret and SSH access.
 - `gen_sub.py` and `deploy/ru_reality.py` write system paths. Run them on DE, not from a local checkout.
 - `backup.py` keeps 14 local copies. If `BACKUP_REMOTE` is set, it scp's an archive there; `BACKUP_GPG_RECIPIENT` encrypts it first.
-- RU TCP tuning lives in `deploy/ru_sysctl.conf` and `deploy/ru_modules.conf`; `deploy/ru_reality.py` syncs and applies it.
 - DE has a `caddy-llm` fail2ban jail that bans port 80/443 for the whole IP. A 401 loop on the LLM app can look like an ISP block. Check `fail2ban-client status caddy-llm` and keep admin IPs in `ignoreip`.
+- RU TCP runs best with cubic and fq_codel. BBR caused a 10x slowdown on this VPS; do not enable it again.
 
 ## Subscription
 

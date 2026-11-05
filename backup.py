@@ -39,8 +39,6 @@ FILE_SOURCES = {
     "unit-danyvpn-backup-timer": "/etc/systemd/system/danyvpn-backup.timer",
     "unit-danyvpn-subgen": "/etc/systemd/system/danyvpn-subgen.service",
     "unit-danyvpn-subgen-timer": "/etc/systemd/system/danyvpn-subgen.timer",
-    "ru-sysctl": "/etc/sysctl.d/99-danyvpn.conf",
-    "ru-modules": "/etc/modules-load.d/danyvpn.conf",
     "unit-web-env": "/etc/systemd/system/danyvpn-web.service.d/env.conf",
 }
 KEEP = 14
