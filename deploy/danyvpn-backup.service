@@ -1,0 +1,6 @@
+[Unit]
+Description=DanyVPN database backup
+
+[Service]
+Type=oneshot
+ExecStart=/opt/DanyVPN/.venv/bin/python /opt/DanyVPN/backup.py

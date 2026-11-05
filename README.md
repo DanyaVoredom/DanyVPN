@@ -35,6 +35,8 @@ ssh -L 2053:127.0.0.1:2053 root@185.105.117.230
 
 backup.py копирует базы danyvpn.db и x-ui.db в /opt/DanyVPN/backups, хранит 14 последних.
 Таймер: danyvpn-backup.timer, ежедневно.
+Если задан BACKUP_REMOTE вида root@host:/path, архив дополнительно копируется по scp.
+BACKUP_SSH_KEY задаёт ключ, BACKUP_GPG_RECIPIENT включает шифрование архива через gpg.
 
 ## Связанные сервисы
 

@@ -15,11 +15,17 @@ XRAY = "/usr/local/x-ui/bin/xray-linux-amd64"
 CADDY_DIR = "/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/vpn.yukino.my"
 CERT_DIR = "/etc/sing-box/caddy"
 CERT_FILES = ("vpn.yukino.my.crt", "vpn.yukino.my.key")
+RELAY_SCRIPT = os.path.join(BASE, "deploy", "danyvpn-tgrelay.sh")
+RELAY_UNIT = os.path.join(BASE, "deploy", "danyvpn-tgrelay.service")
+RELAY_REMOTE_SCRIPT = "/usr/local/bin/danyvpn-tgrelay"
+RELAY_REMOTE_UNIT = "/etc/systemd/system/danyvpn-tgrelay.service"
+RELAY_SERVICE = "danyvpn-tgrelay"
+KNOWN_HOSTS = os.path.join(BASE, "deploy", "ru_known_hosts")
 SSH_ARGS = [
     "ssh",
     "-i", "/root/.ssh/id_suicide",
-    "-o", "StrictHostKeyChecking=no",
-    "-o", "UserKnownHostsFile=/dev/null",
+    "-o", "StrictHostKeyChecking=yes",
+    "-o", "UserKnownHostsFile=" + KNOWN_HOSTS,
     "-o", "BatchMode=yes",
     "-o", "ConnectTimeout=10",
     "root@10.10.10.1",
@@ -70,6 +76,40 @@ def sync_certs():
         )
     r = remote("; ".join(parts) + "; echo $a")
     return r.stdout.strip().endswith("1")
+
+
+def sync_relay():
+    with open(RELAY_SCRIPT, encoding="utf-8") as f:
+        script = f.read()
+    with open(RELAY_UNIT, encoding="utf-8") as f:
+        unit = f.read()
+    cur_script = remote("cat %s 2>/dev/null" % RELAY_REMOTE_SCRIPT).stdout
+    cur_unit = remote("cat %s 2>/dev/null" % RELAY_REMOTE_UNIT).stdout
+    script_changed = cur_script != script
+    unit_changed = cur_unit != unit
+    if script_changed:
+        r = remote("cat > %s && chmod 755 %s" % (RELAY_REMOTE_SCRIPT, RELAY_REMOTE_SCRIPT), script)
+        if r.returncode:
+            print("write relay script failed: %s" % r.stderr.strip())
+            return None
+    if unit_changed:
+        r = remote("cat > %s" % RELAY_REMOTE_UNIT, unit)
+        if r.returncode:
+            print("write relay unit failed: %s" % r.stderr.strip())
+            return None
+        remote("systemctl daemon-reload")
+    active = remote("systemctl is-active %s" % RELAY_SERVICE).stdout.strip() == "active"
+    if not active:
+        r = remote("systemctl enable --now %s" % RELAY_SERVICE)
+        if r.returncode:
+            print("relay start failed: %s" % r.stderr.strip())
+            return None
+    if (script_changed or unit_changed) and active:
+        r = remote("systemctl restart %s" % RELAY_SERVICE)
+        if r.returncode:
+            print("relay restart failed: %s" % r.stderr.strip())
+            return None
+    return script_changed, unit_changed, active
 
 
 def build_config():
@@ -194,6 +234,10 @@ def main():
         if r.returncode:
             print("write unit failed: %s" % r.stderr.strip())
             return 1
+    relay = sync_relay()
+    if relay is None:
+        return 1
+    relay_script_changed, relay_unit_changed, relay_active = relay
     active = remote("systemctl is-active danyvpn-ru-reality").stdout.strip() == "active"
     if unit_changed:
         remote("systemctl daemon-reload")
@@ -212,8 +256,10 @@ def main():
         if r.returncode:
             print("sing-box restart failed: %s" % r.stderr.strip())
             return 1
-    print("config_changed=%s unit_changed=%s cert_changed=%s active=%s"
-          % (conf_changed, unit_changed, cert_changed, active))
+    print("config_changed=%s unit_changed=%s cert_changed=%s "
+          "relay_script=%s relay_unit=%s relay_active=%s active=%s"
+          % (conf_changed, unit_changed, cert_changed,
+             relay_script_changed, relay_unit_changed, relay_active, active))
     return 0
 
 

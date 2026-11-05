@@ -23,6 +23,20 @@ class ConfigTest(unittest.TestCase):
     def test_site_url(self):
         self.assertTrue(config.SITE_URL.startswith("http"))
 
+    def test_validate(self):
+        old_token = config.BOT_TOKEN
+        old_admins = config.ADMIN_IDS
+        try:
+            config.BOT_TOKEN = "token"
+            config.ADMIN_IDS = [1]
+            config.validate()
+            config.ADMIN_IDS = []
+            with self.assertRaises(RuntimeError):
+                config.validate()
+        finally:
+            config.BOT_TOKEN = old_token
+            config.ADMIN_IDS = old_admins
+
 
 class HelperTest(unittest.TestCase):
     @classmethod
@@ -92,6 +106,12 @@ class MonitorTest(unittest.TestCase):
         failed, recovered = self.monitor.diff({"svc:x-ui": False}, {"svc:x-ui": True})
         self.assertEqual(failed, [])
         self.assertEqual(recovered, ["svc:x-ui"])
+
+    def test_diff_lost(self):
+        failed, recovered = self.monitor.diff(
+            {"svc:x-ui": True, "tcp:2088": True}, {"tcp:2088": True})
+        self.assertEqual(failed, ["svc:x-ui"])
+        self.assertEqual(recovered, [])
 
     def test_diff_first_run_flags_only_broken(self):
         failed, recovered = self.monitor.diff({}, {"svc:x-ui": True, "svc:caddy": False})
@@ -318,6 +338,15 @@ class LinksTest(unittest.TestCase):
         self.assertIn("flow=xtls-rprx-vision", out[0])
 
 
+class WebTest(unittest.TestCase):
+    def test_reality_requires_sub_id(self):
+        import web
+        routes = {rule.rule for rule in web.app.url_map.iter_rules()}
+        self.assertNotIn("/reality", routes)
+        self.assertNotIn("/sub/reality", routes)
+        self.assertIn("/reality/<sub_id>", routes)
+
+
 class ClashTest(unittest.TestCase):
     def test_auto_groups(self):
         import clash
@@ -463,12 +492,48 @@ class DbTest(unittest.TestCase):
 
     def test_support_answer_clears_ticket(self):
         async def run():
-            await self.db.add_support(10, 5)
-            await self.db.add_support(11, 5)
+            await self.db.add_support(1, 10, 5)
+            await self.db.add_support(1, 11, 5)
             self.assertEqual(len(await self.db.open_tickets()), 1)
-            await self.db.mark_support_answered(5)
+            await self.db.mark_support_answered(1, 10)
+            self.assertEqual(len(await self.db.open_tickets()), 1)
+            await self.db.mark_support_answered(1, 11)
             self.assertEqual(await self.db.open_tickets(), [])
         asyncio.run(run())
+
+    def test_support_admin_isolation(self):
+        async def run():
+            await self.db.add_support(1, 10, 5)
+            await self.db.add_support(2, 10, 6)
+            one = await self.db.support_by_msg(1, 10)
+            two = await self.db.support_by_msg(2, 10)
+            self.assertEqual(one["tg_id"], 5)
+            self.assertEqual(two["tg_id"], 6)
+            await self.db.mark_support_answered(1, 10)
+            self.assertEqual((await self.db.support_by_msg(1, 10))["answered"], 1)
+            self.assertEqual((await self.db.support_by_msg(2, 10))["answered"], 0)
+        asyncio.run(run())
+
+    def test_support_migration(self):
+        import sqlite3
+        path = os.path.join(self.tmp, "old.db")
+        con = sqlite3.connect(path)
+        con.executescript(
+            "create table support (msg_id integer primary key, tg_id integer not null, "
+            "answered integer not null default 0, created_at integer not null);"
+            "create index idx_support_tg on support(tg_id, answered);"
+            "insert into support values (10, 5, 0, 100);"
+        )
+        con.close()
+        old = config.DB_PATH
+        config.DB_PATH = path
+        try:
+            asyncio.run(self.db.init())
+            row = asyncio.run(self.db.support_by_msg(0, 10))
+            self.assertEqual(row["tg_id"], 5)
+        finally:
+            config.DB_PATH = old
+        asyncio.run(self.db.init())
 
     def test_payments_stats(self):
         async def run():
@@ -501,6 +566,18 @@ class DbTest(unittest.TestCase):
             con.close()
             self.assertEqual(await self.db.pending_crypto_payments(max_age=3600), [])
             self.assertEqual(len(await self.db.pending_crypto_payments()), 1)
+        asyncio.run(run())
+
+    def test_sub_hits_cleanup(self):
+        async def run():
+            import sqlite3
+            await self.db.record_sub_hit("s", "ua", "ip")
+            con = sqlite3.connect(config.DB_PATH)
+            con.execute("update sub_hits set created_at=created_at-40*86400")
+            con.commit()
+            con.close()
+            self.assertEqual(await self.db.cleanup_sub_hits(30), 1)
+            self.assertEqual(await self.db.recent_devices("s"), [])
         asyncio.run(run())
 
     def test_users_helpers(self):

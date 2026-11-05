@@ -230,16 +230,12 @@ def static_files(name):
 
 
 
-@app.route('/reality')
-@app.route('/sub/reality')
 @app.route('/reality/<sub_id>')
 @app.route('/s/<sub_id>/reality')
-def reality_only(sub_id='4gfkqaj6pzzinzyh'):
+def reality_only(sub_id):
     con = _conn()
     try:
         row = _client_by_sub_id(con, sub_id)
-        if not row:
-            row = con.execute("select uuid, flow from clients where email='herat' limit 1").fetchone()
         if not row:
             abort(404)
         inbounds = links.read_inbounds(con)

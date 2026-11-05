@@ -14,7 +14,7 @@
 - Work on `dev`, keep `prod` stable.
 - DE server pulls only `prod`: `deploy/danyvpn-autoreload.sh` runs every 10 minutes, does `fetch` plus `merge --ff-only origin/prod`, then restarts `danyvpn-web` and `danyvpn`. A push to `dev` does not deploy.
 - Manual DE deploy: `cd /opt/DanyVPN && git pull --ff-only origin prod && systemctl restart danyvpn-web danyvpn`.
-- `deploy/ru_reality.py` runs on DE from `danyvpn-rureality.timer` every 15 minutes. It reads gitignored `/opt/DanyVPN/ru_reality.json`, connects to `root@10.10.10.1` with `/root/.ssh/id_suicide`, writes `/opt/ru-reality/config.json`, and manages `danyvpn-ru-reality.service`.
+- `deploy/ru_reality.py` runs on DE from `danyvpn-rureality.timer` every 15 minutes. It reads gitignored `/opt/DanyVPN/ru_reality.json`, connects to `root@10.10.10.1` with `/root/.ssh/id_suicide` and the pinned `deploy/ru_known_hosts`, writes `/opt/ru-reality/config.json`, and syncs the RU xray and tgrelay units.
 - Immediate RU sync: on DE run `cd /opt/DanyVPN && .venv/bin/python deploy/ru_reality.py`.
 - `ru_reality.json` and `ru_hy2.json` are not in git. `links.py` reads `ru_hy2.json` for RU Hysteria2 and TUIC, so losing it removes those profiles from the subscription.
 
@@ -26,6 +26,7 @@
 - `links.py`: link generation and profile order. `clash.py` and `happ.py` are format converters.
 - `deploy/ru_reality.py`: generates and deploys the RU xray config. It cannot run locally without the RU secret and SSH access.
 - `gen_sub.py` and `deploy/ru_reality.py` write system paths. Run them on DE, not from a local checkout.
+- `backup.py` keeps 14 local copies. If `BACKUP_REMOTE` is set, it scp's an archive there; `BACKUP_GPG_RECIPIENT` encrypts it first.
 
 ## Subscription
 

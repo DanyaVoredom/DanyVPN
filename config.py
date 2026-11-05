@@ -10,8 +10,27 @@ def _int_list(raw):
     for part in raw.split(","):
         part = part.strip()
         if part:
-            out.append(int(part))
+            try:
+                out.append(int(part))
+            except ValueError:
+                raise ValueError("expected comma-separated integers: %r" % raw) from None
     return out
+
+
+def _int_env(name, default):
+    raw = os.getenv(name, default)
+    try:
+        return int(raw)
+    except ValueError:
+        raise ValueError("%s must be an integer" % name) from None
+
+
+def _float_env(name, default):
+    raw = os.getenv(name, default)
+    try:
+        return float(raw)
+    except ValueError:
+        raise ValueError("%s must be a number" % name) from None
 
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
@@ -28,11 +47,29 @@ MTG_DOMAIN = os.getenv("MTG_DOMAIN", "ya.ru").strip()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 STARS_PRESETS = _int_list(os.getenv("STARS_PRESETS", "50,100,250,500"))
-STARS_MIN = int(os.getenv("STARS_MIN", "1"))
-STARS_MAX = int(os.getenv("STARS_MAX", "100000"))
+STARS_MIN = _int_env("STARS_MIN", "1")
+STARS_MAX = _int_env("STARS_MAX", "100000")
 
 CRYPTOBOT_TOKEN = os.getenv("CRYPTOBOT_TOKEN", "").strip()
 CRYPTOBOT_ASSET = os.getenv("CRYPTOBOT_ASSET", "USDT").strip()
 CRYPTO_PRESETS = [x.strip() for x in os.getenv("CRYPTO_PRESETS", "1,5,10,25").split(",") if x.strip()]
-CRYPTO_MIN = float(os.getenv("CRYPTO_MIN", "0.1"))
-CRYPTO_MAX = float(os.getenv("CRYPTO_MAX", "0"))
+CRYPTO_MIN = _float_env("CRYPTO_MIN", "0.1")
+CRYPTO_MAX = _float_env("CRYPTO_MAX", "0")
+
+
+def validate():
+    problems = []
+    if not BOT_TOKEN:
+        problems.append("BOT_TOKEN")
+    if not ADMIN_IDS:
+        problems.append("ADMIN_IDS")
+    if STARS_MIN <= 0:
+        problems.append("STARS_MIN")
+    if STARS_MAX and STARS_MAX <= STARS_MIN:
+        problems.append("STARS_MAX")
+    if CRYPTO_MIN <= 0:
+        problems.append("CRYPTO_MIN")
+    if CRYPTO_MAX and CRYPTO_MAX <= CRYPTO_MIN:
+        problems.append("CRYPTO_MAX")
+    if problems:
+        raise RuntimeError("config: " + ", ".join(problems))

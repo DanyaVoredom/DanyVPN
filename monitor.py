@@ -17,6 +17,8 @@ STATE_FILE = "/opt/DanyVPN/data/monitor_state.json"
 SUB_MIN_ENTRIES = 3
 RU_HOST = "root@10.10.10.1"
 RU_KEY = "/root/.ssh/id_suicide"
+RU_KNOWN_HOSTS = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "deploy", "ru_known_hosts")
 XRAY = "/usr/local/x-ui/bin/xray-linux-amd64"
 TLS_HOST = "game.37.114.46.113.sslip.io"
 TLS_MIN_DAYS = 14
@@ -169,6 +171,29 @@ def _sub_entries():
     return 0
 
 
+def _expected_sub_entries():
+    import links
+    con = None
+    try:
+        con = sqlite3.connect("file:%s?mode=ro" % XUI_DB, uri=True)
+        con.row_factory = sqlite3.Row
+        row = con.execute(
+            "select uuid, flow, sub_id from clients where enable=1 and sub_id <> '' order by id limit 1"
+        ).fetchone()
+        if not row:
+            return SUB_MIN_ENTRIES
+        allow = links.ports_for_sub_id(con, row["sub_id"])
+        count = len(links.own_links(
+            links.read_inbounds(con), links.load_enc(), row["uuid"],
+            flow=row["flow"] or "", allow=allow))
+        return max(SUB_MIN_ENTRIES, count)
+    except Exception:
+        return SUB_MIN_ENTRIES
+    finally:
+        if con:
+            con.close()
+
+
 def _traffic():
     rows = []
     con = None
@@ -198,7 +223,8 @@ def _ru_checks():
     try:
         r = subprocess.run(
             ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
-             "-o", "StrictHostKeyChecking=accept-new", "-o", "LogLevel=ERROR",
+             "-o", "StrictHostKeyChecking=yes", "-o", "LogLevel=ERROR",
+             "-o", "UserKnownHostsFile=" + RU_KNOWN_HOSTS,
              "-i", RU_KEY, RU_HOST, "; ".join(commands)],
             capture_output=True, text=True, timeout=25,
         )
@@ -258,10 +284,12 @@ def _exit_checks():
     picks = []
     try:
         for link in _exit_links():
-            label = urllib.parse.unquote(link.split("#", 1)[1]) if "#" in link else ""
-            if label == "\U0001F1E9\U0001F1EA Hysteria2":
+            u = urllib.parse.urlsplit(link)
+            q = dict(urllib.parse.parse_qsl(u.query))
+            if link.startswith("hysteria2://") and u.hostname == IP_DE and u.port == 2097:
                 picks.append(("de_hy2", "DE Hysteria2", link, IP_DE))
-            elif label == "\U0001F1F7\U0001F1FA VLESS":
+            elif (link.startswith("vless://") and u.hostname == IP_RU
+                  and u.port == 443 and (q.get("type") or "").lower() == "ws"):
                 picks.append(("ru_vless", "RU VLESS", link, IP_RU))
     except Exception as exc:
         return {}, ["выход: %s" % exc]
@@ -389,10 +417,11 @@ def gather():
         problems.append(cert_text)
 
     sub_count = _sub_entries()
-    sub_ok = sub_count >= SUB_MIN_ENTRIES
+    expected = _expected_sub_entries()
+    sub_ok = sub_count >= expected
     state["sub:entries"] = sub_ok
     if not sub_ok:
-        problems.append("подписка: записей %d из %d" % (sub_count, SUB_MIN_ENTRIES))
+        problems.append("подписка: записей %d из %d" % (sub_count, expected))
 
     du = shutil.disk_usage("/")
     free_gb = du.free / 1024 ** 3
@@ -473,6 +502,9 @@ def diff(prev, cur):
             failed.append(key)
         elif (not was) and ok:
             recovered.append(key)
+    for key in sorted(set(prev) - set(cur)):
+        if prev[key]:
+            failed.append(key)
     return failed, recovered
 
 

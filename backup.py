@@ -1,12 +1,22 @@
 import glob
 import os
 import re
+import shlex
 import shutil
 import sqlite3
+import subprocess
 import sys
+import tarfile
 import time
 
+from dotenv import load_dotenv
+
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+
 DEST = "/opt/DanyVPN/backups"
+BACKUP_REMOTE = os.getenv("BACKUP_REMOTE", "").strip()
+BACKUP_SSH_KEY = os.getenv("BACKUP_SSH_KEY", "").strip()
+BACKUP_GPG_RECIPIENT = os.getenv("BACKUP_GPG_RECIPIENT", "").strip()
 SQLITE_SOURCES = {
     "danyvpn": "/opt/DanyVPN/data/danyvpn.db",
     "xui": "/etc/x-ui/x-ui.db",
@@ -25,6 +35,8 @@ FILE_SOURCES = {
     "unit-danyvpn-rureality": "/etc/systemd/system/danyvpn-rureality.service",
     "unit-danyvpn-rureality-timer": "/etc/systemd/system/danyvpn-rureality.timer",
     "unit-danyvpn-tgrelay": "/etc/systemd/system/danyvpn-tgrelay.service",
+    "unit-danyvpn-backup": "/etc/systemd/system/danyvpn-backup.service",
+    "unit-danyvpn-backup-timer": "/etc/systemd/system/danyvpn-backup.timer",
     "unit-web-env": "/etc/systemd/system/danyvpn-web.service.d/env.conf",
 }
 KEEP = 14
@@ -33,6 +45,7 @@ os.makedirs(DEST, exist_ok=True)
 ts = time.strftime("%Y%m%d-%H%M%S")
 
 failed = []
+created = []
 for name, src in SQLITE_SOURCES.items():
     if not os.path.exists(src):
         continue
@@ -44,6 +57,7 @@ for name, src in SQLITE_SOURCES.items():
         with b:
             con.backup(b)
         os.chmod(dst, 0o600)
+        created.append(dst)
     except Exception as e:
         failed.append("%s: %s" % (name, e))
         if os.path.exists(dst):
@@ -64,6 +78,7 @@ for name, src in FILE_SOURCES.items():
     try:
         shutil.copy2(src, dst)
         os.chmod(dst, 0o600)
+        created.append(dst)
     except Exception as e:
         failed.append("%s: %s" % (name, e))
         if os.path.exists(dst):
@@ -81,6 +96,52 @@ for name in list(SQLITE_SOURCES) + list(FILE_SOURCES):
     files.sort(key=os.path.getmtime, reverse=True)
     for f in files[KEEP:]:
         os.remove(f)
+
+if BACKUP_REMOTE and created:
+    archive = os.path.join(DEST, "offsite-%s.tar.gz" % ts)
+    try:
+        with tarfile.open(archive, "w:gz") as tar:
+            for path in created:
+                tar.add(path, arcname=os.path.basename(path))
+        if BACKUP_GPG_RECIPIENT:
+            encrypted = archive + ".gpg"
+            r = subprocess.run(
+                ["gpg", "--batch", "--yes", "--trust-model", "always",
+                 "--recipient", BACKUP_GPG_RECIPIENT, "--output", encrypted,
+                 "--encrypt", archive],
+                capture_output=True,
+            )
+            if r.returncode:
+                raise RuntimeError(r.stderr.decode(errors="replace")[:200])
+            os.remove(archive)
+            archive = encrypted
+        host, remote_dir = BACKUP_REMOTE.split(":", 1)
+        ssh_opts = ["-o", "BatchMode=yes"]
+        if BACKUP_SSH_KEY:
+            ssh_opts += ["-i", BACKUP_SSH_KEY]
+        r = subprocess.run(
+            ["scp", "-q"] + ssh_opts + [archive, "%s:%s/" % (host, remote_dir.rstrip("/"))],
+            capture_output=True,
+        )
+        if r.returncode:
+            raise RuntimeError(r.stderr.decode(errors="replace")[:200])
+        remote_path = remote_dir.rstrip("/") + "/" + os.path.basename(archive)
+        r = subprocess.run(
+            ["ssh"] + ssh_opts + [host, "chmod 600 %s" % shlex.quote(remote_path)],
+            capture_output=True,
+        )
+        if r.returncode:
+            raise RuntimeError(r.stderr.decode(errors="replace")[:200])
+        os.remove(archive)
+    except Exception as e:
+        failed.append("offsite: %s" % e)
+
+for path in glob.glob(os.path.join(DEST, "offsite-*")):
+    try:
+        if os.path.getmtime(path) < time.time() - KEEP * 86400:
+            os.remove(path)
+    except OSError:
+        pass
 
 if failed:
     print("backup failed: " + "; ".join(failed), file=sys.stderr)

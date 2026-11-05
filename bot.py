@@ -9,6 +9,7 @@ import time
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ContentType, ParseMode
+from aiogram.exceptions import TelegramRetryAfter
 from aiogram.filters import Command, CommandStart
 from aiogram.types import (
     BotCommand,
@@ -58,7 +59,7 @@ TEXT_MENU = (
     f"Инструкции и приложения: {config.SITE_URL}"
 )
 
-SUPPORT_COOLDOWN = 2
+SUPPORT_COOLDOWN = 5
 SUPPORT_CONTENT = {
     ContentType.PHOTO,
     ContentType.VOICE,
@@ -91,7 +92,11 @@ def _parse_number(text, minimum, maximum=0):
 
 
 def _support_allowed(tg_id):
+    global _support_last
     now = time.time()
+    if len(_support_last) > 10000:
+        cutoff = now - 3600
+        _support_last = {k: v for k, v in _support_last.items() if v >= cutoff}
     if now - _support_last.get(tg_id, 0) < SUPPORT_COOLDOWN:
         return False
     _support_last[tg_id] = now
@@ -500,6 +505,8 @@ async def cb_export(c: CallbackQuery):
 
 
 _broadcast_waiting = set()
+_broadcast_running = set()
+_broadcast_tasks = set()
 
 
 @dp.callback_query(F.data == "adm:broadcast")
@@ -523,10 +530,30 @@ async def _do_broadcast(text):
         try:
             await bot.send_message(tg_id, text)
             sent += 1
+        except TelegramRetryAfter as e:
+            await asyncio.sleep(e.retry_after + 1)
+            try:
+                await bot.send_message(tg_id, text)
+                sent += 1
+            except Exception:
+                failed += 1
         except Exception:
             failed += 1
         await asyncio.sleep(0.05)
     return sent, failed
+
+
+async def _broadcast_task(chat_id, text, admin_id):
+    try:
+        sent, failed = await _do_broadcast(text)
+        await bot.send_message(
+            chat_id, "Рассылка отправлена: %d, ошибок %d." % (sent, failed))
+    except Exception as e:
+        logger.warning("broadcast: %s", e)
+        with contextlib.suppress(Exception):
+            await bot.send_message(chat_id, "Рассылка упала: %s" % e)
+    finally:
+        _broadcast_running.discard(admin_id)
 
 
 @dp.callback_query(F.data == "adm:backup")
@@ -658,9 +685,9 @@ async def _relay_to_admins(m: Message):
     for admin in config.ADMIN_IDS:
         try:
             head_msg = await bot.send_message(admin, header)
-            await db.add_support(head_msg.message_id, m.from_user.id)
+            await db.add_support(admin, head_msg.message_id, m.from_user.id)
             copied = await bot.copy_message(admin, m.from_user.id, m.message_id)
-            await db.add_support(copied.message_id, m.from_user.id)
+            await db.add_support(admin, copied.message_id, m.from_user.id)
         except Exception as e:
             logger.warning("relay to %s: %s", admin, e)
 
@@ -669,12 +696,16 @@ async def _handle_admin_reply(m: Message):
     reply = m.reply_to_message
     if not reply:
         return False
-    row = await db.support_by_msg(reply.message_id)
+    row = await db.support_by_msg(m.chat.id, reply.message_id)
     if not row:
         return False
-    with contextlib.suppress(Exception):
+    try:
         await bot.copy_message(row["tg_id"], m.from_user.id, m.message_id)
-    await db.mark_support_answered(row["tg_id"])
+    except Exception as e:
+        logger.warning("support answer %s: %s", row["tg_id"], e)
+        await m.answer("Не удалось отправить ответ: %s" % e)
+        return True
+    await db.mark_support_answered(row["admin_id"], row["msg_id"])
     await m.answer("Ответ отправлен.")
     return True
 
@@ -729,8 +760,15 @@ async def on_text(m: Message):
             if m.text.strip().lower() in ("/cancel", "отмена", "cancel"):
                 await m.answer("Рассылка отменена.", reply_markup=kb.admin_kb())
                 return
-            sent, failed = await _do_broadcast(m.text)
-            await m.answer("Рассылка отправлена: %d, ошибок %d." % (sent, failed), reply_markup=kb.admin_kb())
+            if m.from_user.id in _broadcast_running:
+                await m.answer("Рассылка уже идёт.", reply_markup=kb.admin_kb())
+                return
+            _broadcast_running.add(m.from_user.id)
+            task = asyncio.create_task(
+                _broadcast_task(m.chat.id, m.text, m.from_user.id))
+            _broadcast_tasks.add(task)
+            task.add_done_callback(_broadcast_tasks.discard)
+            await m.answer("Рассылка запущена.", reply_markup=kb.admin_kb())
             return
         if await _handle_admin_reply(m):
             return
@@ -776,8 +814,15 @@ async def monitor_loop():
         state, _ = await asyncio.to_thread(monitor.gather)
         monitor.save_state(state)
         prev = state
+    last_cleanup = 0.0
     while True:
         try:
+            now = time.time()
+            if now - last_cleanup >= 86400:
+                deleted = await db.cleanup_sub_hits(30)
+                last_cleanup = now
+                if deleted:
+                    logger.info("sub_hits cleaned: %d", deleted)
             state, _ = await asyncio.to_thread(monitor.gather)
             failed, recovered = monitor.diff(prev, state)
             if failed or recovered:
@@ -797,6 +842,7 @@ async def monitor_loop():
 
 
 async def main():
+    config.validate()
     await db.init()
     problems = await asyncio.to_thread(xui_validate.validate)
     if problems:

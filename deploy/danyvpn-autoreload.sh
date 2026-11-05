@@ -13,4 +13,8 @@ if [ "$local" = "$remote" ]; then
     exit $?
 fi
 git merge -q --ff-only origin/prod
+if [ -x .venv/bin/pip ]; then
+    .venv/bin/pip install -q -r requirements.txt
+fi
 systemctl restart danyvpn-web danyvpn
+systemctl is-active --quiet danyvpn-web danyvpn

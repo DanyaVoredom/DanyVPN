@@ -1,6 +1,8 @@
+import logging
 import secrets
 import sqlite3
 import subprocess
+import threading
 import time
 import uuid
 
@@ -8,6 +10,12 @@ XUI_DB = "/etc/x-ui/x-ui.db"
 REALITY_PORT = 2094
 REALITY_FLOW = "xtls-rprx-vision"
 PUBLIC_PORTS = (2053, 2088, 2092, 2094, 2106)
+logger = logging.getLogger("danyvpn.subs")
+_client_lock = threading.Lock()
+_restart_lock = threading.Lock()
+_restart_exec_lock = threading.Lock()
+_restart_event = threading.Event()
+_restart_thread = None
 
 
 def _token(n=16):
@@ -87,11 +95,34 @@ def _insert_client(con, tg_id):
 
 
 def _restart_xui():
-    try:
-        subprocess.run(["systemctl", "restart", "x-ui.service"],
-                       capture_output=True, timeout=30)
-    except Exception:
-        pass
+    with _restart_exec_lock:
+        try:
+            r = subprocess.run(["systemctl", "restart", "x-ui.service"],
+                               capture_output=True, timeout=30)
+            if r.returncode:
+                logger.warning("x-ui restart failed: %s",
+                               r.stderr.decode(errors="replace")[:200])
+        except Exception as e:
+            logger.warning("x-ui restart: %s", e)
+
+
+def _restart_worker():
+    while True:
+        _restart_event.wait()
+        _restart_event.clear()
+        time.sleep(2)
+        if _restart_event.is_set():
+            continue
+        _restart_xui()
+
+
+def _schedule_xui_restart():
+    global _restart_thread
+    with _restart_lock:
+        if _restart_thread is None or not _restart_thread.is_alive():
+            _restart_thread = threading.Thread(target=_restart_worker, daemon=True)
+            _restart_thread.start()
+    _restart_event.set()
 
 
 def ensure_sub_id(tg_id):
@@ -100,20 +131,24 @@ def ensure_sub_id(tg_id):
             return "", False
     except (TypeError, ValueError):
         return "", False
-    con = sqlite3.connect(XUI_DB, timeout=10)
-    try:
-        con.row_factory = sqlite3.Row
-        row = _find_client(con, tg_id)
-        if row and row["sub_id"]:
-            return row["sub_id"], False
-        if row and not row["sub_id"]:
-            sub_id = _token()
-            con.execute("update clients set sub_id=? where id=?", (sub_id, row["id"]))
+    created = False
+    with _client_lock:
+        con = sqlite3.connect(XUI_DB, timeout=10)
+        try:
+            con.row_factory = sqlite3.Row
+            row = _find_client(con, tg_id)
+            if row and row["sub_id"]:
+                return row["sub_id"], False
+            if row and not row["sub_id"]:
+                sub_id = _token()
+                con.execute("update clients set sub_id=? where id=?", (sub_id, row["id"]))
+                con.commit()
+                return sub_id, True
+            _, sub_id, _ = _insert_client(con, tg_id)
             con.commit()
-            return sub_id, True
-        _, sub_id, _ = _insert_client(con, tg_id)
-        con.commit()
-        _restart_xui()
-        return sub_id, True
-    finally:
-        con.close()
+            created = True
+        finally:
+            con.close()
+    if created:
+        _schedule_xui_restart()
+    return sub_id, True
