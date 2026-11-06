@@ -41,6 +41,7 @@
 - `deploy/private_sub.py` builds per-client private subscriptions from a filtered xray config plus `ru_reality.json` and `ru_hy2.json`: `--xray`, `--out`, optional `--reality`, `--hy2`, repeatable `--email`. It writes `sub.txt`, `clash.yaml`, and `happ.json` per email, ready for a static host.
 - RU private mode is served statically from `/var/www/dany-private/<email>/` behind a secret Caddy path on `vpn.yukino.my`. The RU xray service runs `/opt/ru-reality/private.json` through a drop-in at `/etc/systemd/system/danyvpn-ru-reality.service.d/private.conf`; `ru_reality.py` keeps rewriting the public `/opt/ru-reality/config.json`, which that drop-in ignores. Removing the drop-in restores the public client list.
 - RU private clients use different UUIDs than the DE database, so links from the old `/s/<sub_id>` subscription no longer work on RU. Regenerate both the RU config and the private subs whenever clients change.
+- DE is unreachable from the user IP (`5.18.126.90`) on all ports including 22 — blocked upstream, not on the server. There is a GRE tunnel from RU to DE (`gre-yukino`, `10.10.10.0/30`), so DE can be reached through RU: `ssh -F /root/.ssh/config yukino` (root, `id_ed25519`). Use it to edit `.env` on DE, pull prod, restart `danyvpn-web` and `danyvpn`, and clean the DE client list to seven private clients once DE is released.
 
 ## x-ui
 
