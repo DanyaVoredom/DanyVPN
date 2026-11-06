@@ -407,13 +407,14 @@ class WebTest(unittest.TestCase):
         con.commit()
         con.close()
         old_xui, old_hits = web.XUI_DB, web.HITS_DB
+        old_mode = config.PRIVATE_MODE
+        old_ids = config.PRIVATE_IDS
         web.XUI_DB = xui
         web.HITS_DB = os.path.join(tmp, "bot.db")
         try:
+            config.PRIVATE_MODE = False
             response = web.app.test_client().get("/s/s")
             self.assertEqual(response.status_code, 200)
-            old_mode = config.PRIVATE_MODE
-            old_ids = config.PRIVATE_IDS
             try:
                 config.PRIVATE_MODE = True
                 config.PRIVATE_IDS = [1]

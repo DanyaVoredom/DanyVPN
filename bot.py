@@ -6,7 +6,7 @@ import logging
 import subprocess
 import time
 
-from aiogram import Bot, Dispatcher, F
+from aiogram import BaseMiddleware, Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ContentType, ParseMode
 from aiogram.exceptions import TelegramRetryAfter
@@ -77,11 +77,26 @@ def is_admin(tg_id):
     return tg_id in config.ADMIN_IDS
 
 
-def _allowed(tg_id):
-    return access.tg_allowed(tg_id)
-
-
 PRIVATE_TEXT = "VPN теперь только для личного списка."
+
+
+class PrivateGate(BaseMiddleware):
+    async def __call__(self, handler, event, data):
+        user = getattr(event, "from_user", None)
+        if access.tg_allowed(getattr(user, "id", None)):
+            return await handler(event, data)
+        if isinstance(event, CallbackQuery):
+            await event.answer(PRIVATE_TEXT, show_alert=True)
+        elif isinstance(event, PreCheckoutQuery):
+            await event.answer(ok=False, error_message=PRIVATE_TEXT)
+        elif isinstance(event, Message):
+            await event.answer(PRIVATE_TEXT)
+        return None
+
+
+dp.message.outer_middleware(PrivateGate())
+dp.callback_query.outer_middleware(PrivateGate())
+dp.pre_checkout_query.outer_middleware(PrivateGate())
 
 
 def _parse_number(text, minimum, maximum=0):
@@ -112,8 +127,6 @@ def _support_allowed(tg_id):
 
 
 async def sub_text(tg_id, sub_id=None):
-    if not _allowed(tg_id):
-        return PRIVATE_TEXT
     if sub_id is None:
         sub_id, _ = await asyncio.to_thread(subs.ensure_sub_id, tg_id)
     url = "%s/s/%s" % (config.SUB_BASE_URL, sub_id)
@@ -130,8 +143,6 @@ async def sub_text(tg_id, sub_id=None):
 
 def sub_qr(tg_id, sub_id=None):
     import qrcode
-    if not _allowed(tg_id):
-        return None
     if sub_id is None:
         sub_id, _ = subs.ensure_sub_id(tg_id)
     url = "%s/s/%s" % (config.SUB_BASE_URL, sub_id)
@@ -143,8 +154,6 @@ def sub_qr(tg_id, sub_id=None):
 
 
 async def _ensure_sub(tg_id):
-    if not _allowed(tg_id):
-        return None, False, ""
     sub_id, _ = await asyncio.to_thread(subs.ensure_sub_id, tg_id)
     url = "%s/s/%s" % (config.SUB_BASE_URL, sub_id)
     user = await db.get_user(tg_id)
@@ -156,9 +165,6 @@ async def _ensure_sub(tg_id):
 
 @dp.message(CommandStart())
 async def cmd_start(m: Message):
-    if not _allowed(m.from_user.id):
-        await m.answer(PRIVATE_TEXT)
-        return
     _, fresh, sub_id = await _ensure_sub(m.from_user.id)
     await _send_menu(m, MENU_TEXT)
     if fresh:
@@ -183,18 +189,12 @@ async def cb_menu_start(c: CallbackQuery):
 
 @dp.callback_query(F.data == "menu:vpn")
 async def cb_menu_vpn(c: CallbackQuery):
-    if not _allowed(c.from_user.id):
-        await c.answer(PRIVATE_TEXT, show_alert=True)
-        return
     await c.message.edit_text(await sub_text(c.from_user.id), reply_markup=kb.sub_kb(bool(config.MTG_DOMAIN)))
     await c.answer()
 
 
 @dp.callback_query(F.data == "menu:mtgcheck")
 async def cb_mtgcheck(c: CallbackQuery):
-    if not _allowed(c.from_user.id):
-        await c.answer(PRIVATE_TEXT, show_alert=True)
-        return
     await c.answer("Проверяю...")
     import socket as _s
     host = config.MTG_SERVER
@@ -215,9 +215,6 @@ async def cb_mtgcheck(c: CallbackQuery):
 
 @dp.callback_query(F.data == "menu:devices")
 async def cb_devices(c: CallbackQuery):
-    if not _allowed(c.from_user.id):
-        await c.answer(PRIVATE_TEXT, show_alert=True)
-        return
     sub_id, _ = await asyncio.to_thread(subs.ensure_sub_id, c.from_user.id)
     rows = await db.recent_devices(sub_id)
     if not rows:
@@ -270,9 +267,6 @@ async def cmd_help(m: Message):
 @dp.message(F.text == "Получить VPN")
 @dp.message(Command("vpn"))
 async def cmd_vpn(m: Message):
-    if not _allowed(m.from_user.id):
-        await m.answer(PRIVATE_TEXT)
-        return
     _, _, sub_id = await _ensure_sub(m.from_user.id)
     await m.answer(await sub_text(m.from_user.id, sub_id),
                    reply_markup=kb.sub_kb(bool(config.MTG_DOMAIN)))
@@ -286,9 +280,6 @@ async def cmd_vpn(m: Message):
 @dp.message(F.text == "Моя подписка")
 @dp.message(Command("sub"))
 async def cmd_sub(m: Message):
-    if not _allowed(m.from_user.id):
-        await m.answer(PRIVATE_TEXT)
-        return
     _, _, sub_id = await _ensure_sub(m.from_user.id)
     await m.answer(await sub_text(m.from_user.id, sub_id),
                    reply_markup=kb.sub_kb(bool(config.MTG_DOMAIN)))

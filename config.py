@@ -35,7 +35,7 @@ def _float_env(name, default):
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 ADMIN_IDS = _int_list(os.getenv("ADMIN_IDS", ""))
-PRIVATE_MODE = os.getenv("PRIVATE_MODE", "0").strip().lower() in ("1", "true", "yes", "on")
+PRIVATE_MODE = os.getenv("PRIVATE_MODE", "1").strip().lower() not in ("0", "false", "no", "off")
 PRIVATE_IDS = _int_list(os.getenv("PRIVATE_IDS", "")) or ADMIN_IDS
 PRIVATE_EMAILS = {
     part.strip().lower()
@@ -70,8 +70,6 @@ def validate():
         problems.append("BOT_TOKEN")
     if not ADMIN_IDS:
         problems.append("ADMIN_IDS")
-    if PRIVATE_MODE and not PRIVATE_IDS and not PRIVATE_EMAILS:
-        problems.append("PRIVATE_IDS/PRIVATE_EMAILS")
     if STARS_MIN <= 0:
         problems.append("STARS_MIN")
     if STARS_MAX and STARS_MAX <= STARS_MIN:

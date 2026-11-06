@@ -19,7 +19,7 @@
 
 Все настройки в /opt/DanyVPN/.env, шаблон в .env.example.
 Ключевые переменные: BOT_TOKEN, ADMIN_IDS, FREE_SUB_URL, SITE_URL, STARS_PRESETS, STARS_MIN, STARS_MAX, CRYPTO_PRESETS, CRYPTO_MIN, CRYPTO_MAX, CRYPTOBOT_ASSET, CRYPTOBOT_TOKEN.
-Приватный режим: PRIVATE_MODE=1, PRIVATE_IDS и PRIVATE_EMAILS. Бот и /s/ отдают подписку только этому списку.
+Приватный режим включен по умолчанию: бот и /s/ отвечают только ID из PRIVATE_IDS (по умолчанию это ADMIN_IDS) и почтам из PRIVATE_EMAILS. PRIVATE_MODE=0 возвращает публичный доступ.
 
 ## Тесты
 
