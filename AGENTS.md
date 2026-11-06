@@ -39,6 +39,8 @@
 - `subs.PUBLIC_PORTS` controls which DE inbounds new clients get and which ports `xui_validate` requires. Keep it in sync with the real inbound list; adding a port there also backfills `client_inbounds` on the next `gen_sub.py` run.
 - `PRIVATE_MODE=1` gates the bot and `/s/<sub_id>` through `access.py`. `PRIVATE_IDS` defaults to `ADMIN_IDS`; add non-Telegram clients by email in `PRIVATE_EMAILS`.
 - `deploy/private_sub.py` builds per-client private subscriptions from a filtered xray config plus `ru_reality.json` and `ru_hy2.json`: `--xray`, `--out`, optional `--reality`, `--hy2`, repeatable `--email`. It writes `sub.txt`, `clash.yaml`, and `happ.json` per email, ready for a static host.
+- RU private mode is served statically from `/var/www/dany-private/<email>/` behind a secret Caddy path on `vpn.yukino.my`. The RU xray service runs `/opt/ru-reality/private.json` through a drop-in at `/etc/systemd/system/danyvpn-ru-reality.service.d/private.conf`; `ru_reality.py` keeps rewriting the public `/opt/ru-reality/config.json`, which that drop-in ignores. Removing the drop-in restores the public client list.
+- RU private clients use different UUIDs than the DE database, so links from the old `/s/<sub_id>` subscription no longer work on RU. Regenerate both the RU config and the private subs whenever clients change.
 
 ## x-ui
 
