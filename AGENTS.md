@@ -37,6 +37,8 @@
 - DE profiles are filtered by `client_inbounds`. RU profiles from `ru_reality.json` and `ru_hy2.json` are appended by `links.py` without a `client_inbounds` check.
 - A client is created by `subs.py` from a Telegram ID: email `tg<id>`, random 16-char `sub_id`.
 - `subs.PUBLIC_PORTS` controls which DE inbounds new clients get and which ports `xui_validate` requires. Keep it in sync with the real inbound list; adding a port there also backfills `client_inbounds` on the next `gen_sub.py` run.
+- `PRIVATE_MODE=1` gates the bot and `/s/<sub_id>` through `access.py`. `PRIVATE_IDS` defaults to `ADMIN_IDS`; add non-Telegram clients by email in `PRIVATE_EMAILS`.
+- `deploy/private_sub.py` builds per-client private subscriptions from a filtered xray config plus `ru_reality.json` and `ru_hy2.json`: `--xray`, `--out`, optional `--reality`, `--hy2`, repeatable `--email`. It writes `sub.txt`, `clash.yaml`, and `happ.json` per email, ready for a static host.
 
 ## x-ui
 

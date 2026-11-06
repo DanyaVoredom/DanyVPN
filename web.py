@@ -5,6 +5,7 @@ import sqlite3
 
 from flask import Flask, Response, abort, request, send_file, send_from_directory
 
+import access
 import clash
 import happ
 import links
@@ -27,7 +28,14 @@ def _conn():
 
 
 def _client_by_sub_id(con, sub_id):
-    return con.execute("select uuid, flow from clients where sub_id=? limit 1", (sub_id,)).fetchone()
+    row = con.execute(
+        "select uuid, flow, tg_id, email, enable from clients "
+        "where sub_id=? and enable=1 limit 1",
+        (sub_id,),
+    ).fetchone()
+    if not row or not access.client_allowed(row):
+        return None
+    return row
 
 
 def _client_ip():

@@ -38,6 +38,31 @@ class ConfigTest(unittest.TestCase):
             config.ADMIN_IDS = old_admins
 
 
+class AccessTest(unittest.TestCase):
+    def test_private(self):
+        import access
+        old = (config.PRIVATE_MODE, config.PRIVATE_IDS, config.PRIVATE_EMAILS)
+        try:
+            config.PRIVATE_MODE = True
+            config.PRIVATE_IDS = [1]
+            config.PRIVATE_EMAILS = {"owner"}
+            self.assertTrue(access.tg_allowed(1))
+            self.assertFalse(access.tg_allowed(2))
+            self.assertTrue(access.email_allowed("OWNER"))
+            self.assertTrue(access.client_allowed(
+                {"enable": 1, "tg_id": 1, "email": ""}))
+            self.assertFalse(access.client_allowed(
+                {"enable": 0, "tg_id": 1, "email": ""}))
+            self.assertTrue(access.client_allowed(
+                {"enable": 1, "tg_id": 0, "email": "owner"}))
+            self.assertFalse(access.client_allowed(
+                {"enable": 1, "tg_id": 2, "email": "public"}))
+            config.PRIVATE_MODE = False
+            self.assertTrue(access.tg_allowed(2))
+        finally:
+            config.PRIVATE_MODE, config.PRIVATE_IDS, config.PRIVATE_EMAILS = old
+
+
 class HelperTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -370,12 +395,14 @@ class WebTest(unittest.TestCase):
         con = sqlite3.connect(xui)
         con.executescript(
             "create table clients (id integer, email text, uuid text, flow text, "
-            "sub_id text, total_gb integer, expiry_time integer);"
+            "sub_id text, total_gb integer, expiry_time integer, tg_id integer, "
+            "enable integer);"
             "create table inbounds (id integer, port integer, protocol text, "
             "remark text, stream_settings text, settings text, enable integer);"
             "create table client_inbounds (client_id integer, inbound_id integer);"
             "create table client_traffics (email text, up integer, down integer);"
-            "insert into clients values (1,'a','u','','s',0,0);"
+            "insert into clients values (1,'a','u','','s',0,0,0,1);"
+            "insert into clients values (2,'b','v','','p',0,0,1,1);"
         )
         con.commit()
         con.close()
@@ -385,6 +412,17 @@ class WebTest(unittest.TestCase):
         try:
             response = web.app.test_client().get("/s/s")
             self.assertEqual(response.status_code, 200)
+            old_mode = config.PRIVATE_MODE
+            old_ids = config.PRIVATE_IDS
+            try:
+                config.PRIVATE_MODE = True
+                config.PRIVATE_IDS = [1]
+                client = web.app.test_client()
+                self.assertEqual(client.get("/s/s").status_code, 404)
+                self.assertEqual(client.get("/s/p").status_code, 200)
+            finally:
+                config.PRIVATE_MODE = old_mode
+                config.PRIVATE_IDS = old_ids
         finally:
             web.XUI_DB, web.HITS_DB = old_xui, old_hits
             shutil.rmtree(tmp, ignore_errors=True)

@@ -6,6 +6,8 @@ import threading
 import time
 import uuid
 
+import access
+
 XUI_DB = "/etc/x-ui/x-ui.db"
 REALITY_PORT = 2094
 REALITY_FLOW = "xtls-rprx-vision"
@@ -67,7 +69,7 @@ def sync_all_inbounds():
     try:
         inbounds = _public_inbounds(con)
         added = 0
-        for row in con.execute("select id from clients"):
+        for row in con.execute("select id from clients where enable=1"):
             added += _sync_inbounds(con, row[0], inbounds)
         con.execute(
             "update clients set flow=? where id in (select client_id from client_inbounds ci join inbounds i on i.id=ci.inbound_id where i.port=?) and (flow is null or flow<>?)",
@@ -130,6 +132,8 @@ def ensure_sub_id(tg_id):
         if not tg_id or int(tg_id) <= 0:
             return "", False
     except (TypeError, ValueError):
+        return "", False
+    if not access.tg_allowed(tg_id):
         return "", False
     created = False
     with _client_lock:
