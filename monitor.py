@@ -286,7 +286,7 @@ def _exit_checks():
         for link in _exit_links():
             u = urllib.parse.urlsplit(link)
             q = dict(urllib.parse.parse_qsl(u.query))
-            if link.startswith("hysteria2://") and u.hostname == IP_DE and u.port == 2097:
+            if link.startswith("hysteria2://") and u.hostname in (IP_DE, IP_RU) and u.port == 2097:
                 picks.append(("exit:de_hy2", "DE Hysteria2", link, IP_DE))
             elif (link.startswith("vless://") and u.hostname == IP_RU
                   and u.port == 443 and (q.get("type") or "").lower() == "ws"):

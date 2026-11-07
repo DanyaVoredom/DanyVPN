@@ -363,16 +363,14 @@ def _ru_hy2_links(items=_MISSING):
 
 def own_links(inbounds, enc, uuid, flow="", allow=None):
     ru = _load_ru()
-    hy2 = _load_hy2()
-    singbox = _load_singbox()
-    built = build_links(inbounds, enc, uuid, flow=flow, allow=allow, singbox=singbox)
-    out = order(built)
-    out.extend(de_via_ru_links(inbounds, enc, uuid, flow=flow, allow=allow))
+    if not ru:
+        return order(build_links(inbounds, enc, uuid, flow=flow, allow=allow))
+    out = de_via_ru_links(inbounds, enc, uuid, flow=flow, allow=allow)
     out.extend(_ru_reality_link(uuid, ru))
     out.extend(_ru_xhttp_link(uuid, ru))
     out.extend(_ru_links(uuid, ru))
     out.extend(_ru_game_links(uuid, ru))
-    out.extend(_ru_hy2_links(hy2))
+    out.extend(_ru_hy2_links(_load_hy2()))
     return out
 
 
@@ -471,7 +469,7 @@ def ports_for_sub_id(con, sub_id):
     return ports
 
 
-DE_VIA_RU_PORT_MAP = {2053: 4444, 2088: 4443, 2094: 3094, 2092: 4445, 2106: 4446,
+DE_VIA_RU_PORT_MAP = {2053: 4444, 2088: 4443, 2092: 4445, 2106: 4446,
                       2096: 2096, 2097: 2097}
 
 
@@ -508,6 +506,8 @@ def de_via_ru_links(inbounds, enc, uuid, flow="", allow=None):
 
     out = {}
     for port, link in built.items():
+        if port == 2094:
+            continue
         new_port = DE_VIA_RU_PORT_MAP.get(port, port)
         if link.startswith("vmess://"):
             out[new_port] = _vmess_via_ru(link, RU_HOST, new_port)
@@ -532,8 +532,7 @@ def de_via_ru_links(inbounds, enc, uuid, flow="", allow=None):
         new_link = link[:at_idx + 1] + RU_HOST + ":" + str(new_port) + suffix
         out[new_port] = new_link
 
-    # Order: Reality, XHTTP, VMess, VLESS, Trojan, Hysteria2, TUIC
-    via_order = [3094, 4446, 4444, 4443, 4445, 2097, 2096]
+    via_order = [4446, 4444, 4443, 4445, 2097, 2096]
     # Deduplicate by port keeping first occurrence
     seen = set()
     result = []

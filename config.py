@@ -35,7 +35,7 @@ def _float_env(name, default):
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 ADMIN_IDS = _int_list(os.getenv("ADMIN_IDS", ""))
-PRIVATE_MODE = os.getenv("PRIVATE_MODE", "1").strip().lower() not in ("0", "false", "no", "off")
+PRIVATE_MODE = os.getenv("PRIVATE_MODE", "0").strip().lower() in ("1", "true", "yes", "on")
 PRIVATE_IDS = _int_list(os.getenv("PRIVATE_IDS", "")) or ADMIN_IDS
 PRIVATE_EMAILS = {
     part.strip().lower()

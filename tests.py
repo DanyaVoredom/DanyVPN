@@ -263,7 +263,7 @@ class LinksTest(unittest.TestCase):
     def test_de_xhttp_link(self):
         inbounds = {2106: {"stream": {"xhttpSettings": {"path": "/xh", "mode": "packet-up"}}}}
         out = self.links.own_links(inbounds, {}, "uuid-1", allow={2106})
-        self.assertEqual(len(out), 2)
+        self.assertEqual(len(out), 1)
         self.assertIn("37.114.46.113:443", out[0])
         self.assertIn("type=xhttp", out[0])
         self.assertIn("path=%2Fxh", out[0])
@@ -320,10 +320,9 @@ class LinksTest(unittest.TestCase):
             2088: {"stream": {"network": "ws", "wsSettings": {"path": "/vm"}}},
         }
         out = self.links.own_links(inbounds, {"2088": {"enc": "x"}}, "uuid-1", flow="xtls-rprx-vision")
-        self.assertEqual(len(out), 5)
-        self.assertIn("security=reality", out[0])
+        self.assertEqual(len(out), 2)
+        self.assertIn(":4443?", out[0])
         self.assertIn(":443?", out[1])
-        self.assertIn(":443?", out[4])
 
     def test_own_links_respect_allow(self):
         inbounds = {
@@ -375,7 +374,7 @@ class LinksTest(unittest.TestCase):
             }}},
         }
         out = self.links.own_links(inbounds, {}, "uuid-1")
-        self.assertEqual(len(out), 2)
+        self.assertEqual(len(out), 1)
         self.assertIn("flow=xtls-rprx-vision", out[0])
 
 
