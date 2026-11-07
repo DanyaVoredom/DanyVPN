@@ -367,6 +367,7 @@ def own_links(inbounds, enc, uuid, flow="", allow=None):
     singbox = _load_singbox()
     built = build_links(inbounds, enc, uuid, flow=flow, allow=allow, singbox=singbox)
     out = order(built)
+    out.extend(de_via_ru_links(inbounds, enc, uuid, flow=flow, allow=allow))
     out.extend(_ru_reality_link(uuid, ru))
     out.extend(_ru_xhttp_link(uuid, ru))
     out.extend(_ru_links(uuid, ru))
@@ -468,6 +469,79 @@ def ports_for_sub_id(con, sub_id):
     ):
         ports.add(r["port"] if hasattr(r, "keys") else r[0])
     return ports
+
+
+DE_VIA_RU_PORT_MAP = {2053: 4444, 2088: 4443, 2094: 3094, 2092: 4445, 2106: 4446,
+                      2096: 2096, 2097: 2097}
+
+
+def _vmess_via_ru(link, ru_host, port):
+    """Rewrite VMess base64 payload: add, port, tls, sni."""
+    try:
+        b64 = link.split("vmess://", 1)[1].split("#")[0]
+        payload = json.loads(base64.b64decode(b64 + "===").decode("utf-8"))
+    except Exception:
+        return link
+    payload["add"] = ru_host
+    payload["port"] = str(port)
+    payload["tls"] = "tls"
+    payload["sni"] = TLS_NAME
+    new_b64 = base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
+    label_idx = link.rfind("#")
+    if label_idx >= 0:
+        return "vmess://" + new_b64 + link[label_idx:]
+    return "vmess://" + new_b64
+
+
+def de_via_ru_links(inbounds, enc, uuid, flow="", allow=None):
+    """Build DE protocol links proxied via RU (GRE tunnel). Server = RU_HOST."""
+    singbox = _load_singbox()
+    saved_vpn_addr = _vpn_addr
+    saved_origin = ORIGIN_HOST
+    try:
+        globals()["_vpn_addr"] = lambda: RU_HOST
+        globals()["ORIGIN_HOST"] = RU_HOST
+        built = build_links(inbounds, enc, uuid, flow=flow, allow=allow, singbox=singbox)
+    finally:
+        globals()["_vpn_addr"] = saved_vpn_addr
+        globals()["ORIGIN_HOST"] = saved_origin
+
+    out = {}
+    for port, link in built.items():
+        new_port = DE_VIA_RU_PORT_MAP.get(port, port)
+        if link.startswith("vmess://"):
+            out[new_port] = _vmess_via_ru(link, RU_HOST, new_port)
+            continue
+        # URL-based links: vless://, trojan://
+        at_idx = link.rfind("@")
+        if at_idx < 0:
+            out[new_port] = link
+            continue
+        after_at = link[at_idx + 1:]
+        colon_idx = after_at.find(":")
+        if colon_idx < 0:
+            out[new_port] = link
+            continue
+        rest = after_at[colon_idx + 1:]
+        port_end = len(rest)
+        for sep in ("?", "#"):
+            idx = rest.find(sep)
+            if idx >= 0 and idx < port_end:
+                port_end = idx
+        suffix = rest[port_end:]
+        new_link = link[:at_idx + 1] + RU_HOST + ":" + str(new_port) + suffix
+        out[new_port] = new_link
+
+    # Order: Reality, XHTTP, VMess, VLESS, Trojan, Hysteria2, TUIC
+    via_order = [3094, 4446, 4444, 4443, 4445, 2097, 2096]
+    # Deduplicate by port keeping first occurrence
+    seen = set()
+    result = []
+    for p in via_order:
+        if p in out and p not in seen:
+            seen.add(p)
+            result.append(out[p])
+    return result
 
 EXPIRED_PARTS = [
     "Эта подписка устарела,",

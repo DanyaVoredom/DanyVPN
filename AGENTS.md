@@ -42,6 +42,15 @@
 - RU private mode is served statically from `/var/www/dany-private/<email>/` behind a secret Caddy path on `vpn.yukino.my`. The RU xray service runs `/opt/ru-reality/private.json` through a drop-in at `/etc/systemd/system/danyvpn-ru-reality.service.d/private.conf`; `ru_reality.py` keeps rewriting the public `/opt/ru-reality/config.json`, which that drop-in ignores. Removing the drop-in restores the public client list.
 - RU private clients use different UUIDs than the DE database, so links from the old `/s/<sub_id>` subscription no longer work on RU. Regenerate both the RU config and the private subs whenever clients change.
 - DE is unreachable from the user IP (`5.18.126.90`) on all ports including 22 — blocked upstream, not on the server. There is a GRE tunnel from RU to DE (`gre-yukino`, `10.10.10.0/30`), so DE can be reached through RU: `ssh -F /root/.ssh/config yukino` (root, `id_ed25519`). Use it to edit `.env` on DE, pull prod, restart `danyvpn-web` and `danyvpn`, and clean the DE client list to seven private clients once DE is released.
+- DE ports are proxied from RU via socat forwarders (systemd units `dany-ru-de-tcp-*` and `dany-ru-de-udp-*` on RU):
+  - RU:3094 → DE:2094 (Reality, direct xray, TLS handshake may not work from all locations through GRE)
+  - RU:4443 → DE:443 (VLESS via Caddy, path /vl)
+  - RU:4444 → DE:443 (VMess via Caddy, path /vm)
+  - RU:4445 → DE:443 (Trojan via Caddy, path /tr)
+  - RU:4446 → DE:443 (XHTTP via Caddy, path /xh)
+  - RU:2096 → DE:2096 (TUIC UDP)
+  - RU:2097 → DE:2097 (Hysteria2 UDP)
+- `links.de_via_ru_links()` generates via-RU DE links: server = 185.105.117.230, ports mapped per above. VMess `add`/`port` are rewritten inside the base64 payload. DE VLESS uses `encryption=x` which some clients (Windows xray) do not support.
 
 ## x-ui
 
