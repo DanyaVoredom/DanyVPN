@@ -49,7 +49,7 @@ SITE_URL = os.getenv("SITE_URL", "https://danyvpn.cloudpub.ru/").strip()
 SUB_BASE_URL = os.getenv("SUB_BASE_URL", SITE_URL.rstrip("/")).strip()
 MTG_SERVER = os.getenv("MTG_SERVER", "37.114.46.113").strip()
 MTG_PORT = os.getenv("MTG_PORT", "8443").strip()
-MTG_DOMAIN = os.getenv("MTG_DOMAIN", "ya.ru").strip()
+MTG_DOMAIN = os.getenv("MTG_DOMAIN", "game.37.114.46.113.sslip.io").strip()
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 

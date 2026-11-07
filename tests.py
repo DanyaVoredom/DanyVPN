@@ -311,26 +311,134 @@ class LinksTest(unittest.TestCase):
         self.assertIn("alpn=h3", links[0])
 
     def test_own_links_include_both_servers(self):
-        self._write_ru({"mode": "ws", "port": 2101, "sni": "vpn.yukino.my", "path": "/ru",
-                        "alt_port": 443, "alt_label": "RU 1 443"})
+        import base64
+        import json
+        import urllib.parse
+        from unittest.mock import patch
+        import clash
+        import happ
+        de_host = "37.114.46.113"
+        ru_host = "185.105.117.230"
+        de = "\U0001F1E9\U0001F1EA "
+        ru = "\U0001F1F7\U0001F1FA "
+        self._write_ru({
+            "mode": "ws", "port": 2101, "host": ru_host,
+            "sni": "vpn.yukino.my", "path": "/ru",
+            "alt_port": 443, "alt_label": ru + "VLESS",
+            "reality": {"port": 2102, "public_key": "ru-pk", "short_id": "cd",
+                        "server_names": ["vpn.yukino.my"]},
+            "xhttp": {"port": 2106, "path": "/xh", "mode": "packet-up"},
+            "games": [
+                {"port": 2103, "path": "/gm", "protocol": "vmess"},
+                {"port": 2104, "path": "/gt", "protocol": "trojan"},
+            ],
+        })
+        with open(self.links.RU_HY2_FILE, "w", encoding="utf-8") as f:
+            json.dump([
+                {"port": 2111, "server": ru_host, "password": "ru-hy2",
+                 "sni": "vpn.yukino.my", "label": ru + "Hysteria2"},
+                {"type": "tuic", "port": 2112, "server": ru_host,
+                 "uuid": "ru-tuic", "password": "ru-p", "sni": "vpn.yukino.my",
+                 "label": ru + "TUIC"},
+            ], f)
+        with open(self.links.SINGBOX, "w", encoding="utf-8") as f:
+            json.dump({"inbounds": [
+                {"type": "hysteria2", "listen_port": 2097,
+                 "users": [{"password": "de-hy2"}],
+                 "tls": {"server_name": self.links.TLS_NAME}},
+                {"type": "tuic", "listen_port": 2096,
+                 "users": [{"uuid": "de-tuic", "password": "de-p"}],
+                 "tls": {"server_name": self.links.TLS_NAME}},
+            ]}, f)
         inbounds = {
+            2053: {"stream": {"network": "ws", "wsSettings": {"path": "/vm"}}},
+            2088: {"stream": {"network": "ws", "wsSettings": {"path": "/vl"}}},
+            2092: {"stream": {"network": "ws", "wsSettings": {"path": "/tr"}}},
             2094: {"stream": {"realitySettings": {
                 "serverNames": ["ya.ru"], "shortIds": ["ab"], "publicKey": "pk",
             }}},
-            2088: {"stream": {"network": "ws", "wsSettings": {"path": "/vm"}}},
+            2106: {"stream": {"xhttpSettings": {"path": "/xh", "mode": "packet-up"}}},
         }
-        out = self.links.own_links(inbounds, {"2088": {"enc": "x"}}, "uuid-1", flow="xtls-rprx-vision")
-        self.assertEqual(len(out), 2)
-        self.assertIn(":4443?", out[0])
-        self.assertIn(":443?", out[1])
+        enc = {"2088": {"enc": "x"}}
+        flow = "xtls-rprx-vision-udp443"
+        with (
+            patch.object(self.links, "_vpn_addr", return_value=de_host),
+            patch.object(self.links, "ORIGIN_HOST", de_host),
+            patch.object(self.links, "_load_ru", wraps=self.links._load_ru) as load_ru,
+            patch.object(self.links, "_load_hy2", wraps=self.links._load_hy2) as load_hy2,
+            patch.object(self.links, "_load_singbox", wraps=self.links._load_singbox) as load_singbox,
+        ):
+            out = self.links.own_links(inbounds, enc, "uuid-1", flow=flow, allow=set(inbounds))
+        load_ru.assert_called_once_with()
+        load_hy2.assert_called_once_with()
+        load_singbox.assert_called_once_with()
+        expected = [
+            (de + "Reality", "vless", de_host, 2094),
+            (de + "XHTTP", "vless", de_host, 443),
+            (de + "VMess", "vmess", de_host, 443),
+            (de + "VLESS", "vless", de_host, 443),
+            (de + "Trojan", "trojan", de_host, 443),
+            (de + "Hysteria2", "hysteria2", de_host, 2097),
+            (de + "TUIC", "tuic", de_host, 2096),
+            (ru + "Reality", "vless", ru_host, 2102),
+            (ru + "XHTTP", "vless", ru_host, 443),
+            (ru + "VLESS", "vless", ru_host, 443),
+            (ru + "VMess", "vmess", ru_host, 443),
+            (ru + "Trojan", "trojan", ru_host, 443),
+            (ru + "Hysteria2", "hysteria2", ru_host, 2111),
+            (ru + "TUIC", "tuic", ru_host, 2112),
+        ]
+        actual = []
+        for link in out:
+            if link.startswith("vmess://"):
+                data = json.loads(base64.b64decode(link[8:]).decode("utf-8"))
+                actual.append((data["ps"], "vmess", data["add"], int(data["port"])))
+                self.assertEqual(data["id"], "uuid-1")
+                self.assertEqual(data["tls"], "tls")
+            else:
+                url = urllib.parse.urlsplit(link)
+                actual.append((urllib.parse.unquote(url.fragment), url.scheme, url.hostname, url.port))
+        self.assertEqual(actual, expected)
+        query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(out[0]).query))
+        self.assertEqual(query["flow"], flow)
+        self.assertEqual(query["sni"], "ya.ru")
+        self.assertEqual(query["pbk"], "pk")
+        self.assertEqual(query["sid"], "ab")
+        self.assertEqual(
+            [(p["name"], p["type"], p["server"], p["port"]) for p in clash.proxies(out)],
+            expected,
+        )
+        clash_text = clash.subscription(out)
+        self.assertEqual(clash_text.count('name: "\u0410\u0432\u0442\u043e"'), 1)
+        self.assertEqual(clash_text.count('type: "url-test"'), 1)
+        docs = json.loads(happ.subscription(out))
+        self.assertEqual(
+            [doc["remarks"] for doc in docs],
+            ["\u0410\u0432\u0442\u043e"] + [name for name, proto, _, _ in expected if proto != "tuic"],
+        )
+        self.assertEqual(docs[0]["routing"]["balancers"][0]["strategy"]["type"], "leastPing")
+        self.assertEqual(docs[1]["outbounds"][0]["settings"]["flow"], flow)
+        self.assertEqual(self.links.own_links(inbounds, enc, "uuid-1", allow=set()), out[7:])
 
     def test_own_links_respect_allow(self):
+        import urllib.parse
+        from unittest.mock import patch
         inbounds = {
+            2088: {"stream": {"network": "ws", "wsSettings": {"path": "/vl"}}},
             2094: {"stream": {"realitySettings": {
                 "serverNames": ["ya.ru"], "shortIds": ["ab"], "publicKey": "pk",
             }}},
         }
-        self.assertEqual(self.links.own_links(inbounds, {}, "uuid-1", allow={2088}), [])
+        enc = {"2088": {"enc": "x"}}
+        self.assertEqual(self.links.own_links(inbounds, enc, "uuid-1", allow={2106}), [])
+        self._write_ru({"mode": "ws", "port": 2101, "sni": "vpn.yukino.my", "path": "/ru",
+                        "alt_port": 443, "alt_label": "RU VLESS"})
+        for allow, ports in ((None, [2094, 2088]), ({2094, 2088}, [2094, 2088]),
+                             ({2094}, [2094]), ({2088}, [2088]), ({2106}, []), (set(), [])):
+            with self.subTest(allow=allow), patch.object(self.links, "_vpn_addr", return_value="37.114.46.113"):
+                out = self.links.own_links(inbounds, enc, "uuid-1", allow=allow)
+                labels = [urllib.parse.unquote(urllib.parse.urlsplit(link).fragment) for link in out]
+                self.assertEqual(labels, [self.links.LABELS[port] for port in ports] + ["RU VLESS"])
 
     def test_hy2_from_singbox(self):
         import json

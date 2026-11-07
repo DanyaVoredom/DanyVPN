@@ -29,6 +29,7 @@
 - `backup.py` keeps 14 local copies. If `BACKUP_REMOTE` is set, it scp's an archive there; `BACKUP_GPG_RECIPIENT` encrypts it first.
 - DE has a `caddy-llm` fail2ban jail that bans port 80/443 for the whole IP. A 401 loop on the LLM app can look like an ISP block. Check `fail2ban-client status caddy-llm` and keep admin IPs in `ignoreip`.
 - RU TCP runs best with cubic and fq_codel. BBR caused a 10x slowdown on this VPS; do not enable it again.
+- Telegram uses direct DE 37.114.46.113:8443. Set MTG_DOMAIN and the proxy TLS_DOMAIN to game.37.114.46.113.sslip.io, with MASK_HOST=127.0.0.1 to use the local Caddy certificate. Verify an authenticated fake-TLS handshake and a Telegram response, not just TCP connectivity. Old RU links still reach DE through the 8443 DNAT relay; their SNI must be vpn.yukino.my because ya.ru is filtered on the RU path.
 
 ## Subscription
 
@@ -41,15 +42,15 @@
 - `deploy/private_sub.py` builds per-client private subscriptions from a filtered xray config plus `ru_reality.json` and `ru_hy2.json`: `--xray`, `--out`, optional `--reality`, `--hy2`, repeatable `--email`. It writes `sub.txt`, `clash.yaml`, and `happ.json` per email, ready for a static host.
 - RU private mode is served statically from `/var/www/dany-private/<email>/` behind a secret Caddy path on `vpn.yukino.my`. The RU xray service runs `/opt/ru-reality/private.json` through a drop-in at `/etc/systemd/system/danyvpn-ru-reality.service.d/private.conf`; `ru_reality.py` keeps rewriting the public `/opt/ru-reality/config.json`, which that drop-in ignores. Removing the drop-in restores the public client list.
 - RU private clients use different UUIDs than the DE database, so links from the old `/s/<sub_id>` subscription no longer work on RU. Regenerate both the RU config and the private subs whenever clients change.
-- DE is unreachable from the user IP (`5.18.126.90`) on all ports including 22 — blocked upstream, not on the server. There is a GRE tunnel from RU to DE (`gre-yukino`, `10.10.10.0/30`), so DE can be reached through RU: `ssh -F /root/.ssh/config yukino` (root, `id_ed25519`). Use it to edit `.env` on DE, pull prod, restart `danyvpn-web` and `danyvpn`, and clean the DE client list to seven private clients once DE is released.
-- DE ports are proxied from RU through TCP socat forwarders and UDP DNAT/SNAT rules:
+- DE is reachable directly again. Subscriptions publish DE 37.114.46.113 for the German profiles. The GRE tunnel 10.10.10.0/30 also provides management access from RU to root@10.10.10.2.
+- Legacy DE relay endpoints use TCP socat forwarders and UDP DNAT/SNAT rules on RU:
   - RU:4443 → DE:443 (VLESS via Caddy, path /vl)
   - RU:4444 → DE:443 (VMess via Caddy, path /vm)
   - RU:4445 → DE:443 (Trojan via Caddy, path /tr)
   - RU:4446 → DE:443 (XHTTP via Caddy, path /xh)
   - RU:2096 → DE:2096 (TUIC UDP)
   - RU:2097 → DE:2097 (Hysteria2 UDP)
-- `links.de_via_ru_links()` generates six via-RU DE links: server = 185.105.117.230, ports mapped per above. VMess `add`/`port` are rewritten inside the base64 payload. DE Reality is omitted because its authenticated handshake does not pass through the GRE relay.
+- links.own_links() publishes direct DE profiles followed by RU profiles. links.de_via_ru_links() remains an explicit relay helper for the six legacy DE profiles, with VMess add/port rewritten inside its base64 payload. DE Reality is published directly on port 2094.
 
 ## x-ui
 
@@ -60,15 +61,15 @@
 
 ## Profiles
 
-- 13 profiles, 6 DE via RU and 7 RU. Do not add two profiles with the same protocol and server.
+- 14 profiles, 7 direct DE and 7 RU. Do not add two profiles with the same protocol and server.
 - Labels are flag plus protocol only. Do not use "Игровой", "(рекомендуется)", or white/black-list wording.
 - Keep exactly one `Авто` group: Clash `url-test`, Happ `leastPing`.
 - Profile order is `links.MAIN_ORDER`. A new profile touches `links.py`, `clash.py`, `happ.py`, `monitor.py`, and `tests.py`; add the port to `subs.PUBLIC_PORTS` if it is a DE inbound, and to `deploy/ru_reality.py` plus the RU secret if it is an RU inbound.
-- Reality is the only protocol allowed a foreign SNI. DE Reality uses `ya.ru` but is not published through the RU relay. RU Reality uses `vpn.yukino.my`, dest `127.0.0.1:443`, port `2102`; the RU provider drops TLS with SNI `ya.ru`, so do not switch it back. All other TLS profiles must use the domain on their certificate.
-- Happ has no TUIC converter: 13 links produce 11 configs. This is expected.
+- Reality is the only protocol allowed a foreign SNI. Direct DE Reality uses ya.ru on port 2094. RU Reality uses vpn.yukino.my, dest 127.0.0.1:443, port 2102; the RU provider drops TLS with SNI ya.ru, so do not switch it back. All other TLS profiles must use the domain on their certificate.
+- Happ has no TUIC converter: 14 links produce 12 configs plus one auto config. This is expected.
 
 ## Verify after changes
 
 - `python -m unittest tests`.
-- Fetch `/s/<sub_id>` and its `?format=clash` and `?format=json` variants. Expect 13 profiles, one `Авто` group, correct server and protocol in every label.
+- Fetch /s/<sub_id> and its ?format=clash and ?format=json variants. Expect 14 profiles, one Авто group, direct DE addresses for German profiles, and correct server and protocol in every label.
 - Run the monitor on DE and expect all states true.

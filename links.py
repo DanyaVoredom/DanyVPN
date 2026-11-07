@@ -365,7 +365,7 @@ def own_links(inbounds, enc, uuid, flow="", allow=None):
     ru = _load_ru()
     if not ru:
         return order(build_links(inbounds, enc, uuid, flow=flow, allow=allow))
-    out = de_via_ru_links(inbounds, enc, uuid, flow=flow, allow=allow)
+    out = order(build_links(inbounds, enc, uuid, flow=flow, allow=allow))
     out.extend(_ru_reality_link(uuid, ru))
     out.extend(_ru_xhttp_link(uuid, ru))
     out.extend(_ru_links(uuid, ru))
