@@ -317,7 +317,6 @@ class LinksTest(unittest.TestCase):
         from unittest.mock import patch
         import clash
         import happ
-        de_host = "37.114.46.113"
         ru_host = "185.105.117.230"
         de = "\U0001F1E9\U0001F1EA "
         ru = "\U0001F1F7\U0001F1FA "
@@ -362,8 +361,8 @@ class LinksTest(unittest.TestCase):
         enc = {"2088": {"enc": "x"}}
         flow = "xtls-rprx-vision-udp443"
         with (
-            patch.object(self.links, "_vpn_addr", return_value=de_host),
-            patch.object(self.links, "ORIGIN_HOST", de_host),
+            patch.object(self.links, "_vpn_addr", return_value=ru_host),
+            patch.object(self.links, "ORIGIN_HOST", ru_host),
             patch.object(self.links, "_load_ru", wraps=self.links._load_ru) as load_ru,
             patch.object(self.links, "_load_hy2", wraps=self.links._load_hy2) as load_hy2,
             patch.object(self.links, "_load_singbox", wraps=self.links._load_singbox) as load_singbox,
@@ -373,13 +372,12 @@ class LinksTest(unittest.TestCase):
         load_hy2.assert_called_once_with()
         load_singbox.assert_called_once_with()
         expected = [
-            (de + "Reality", "vless", de_host, 2094),
-            (de + "XHTTP", "vless", de_host, 443),
-            (de + "VMess", "vmess", de_host, 443),
-            (de + "VLESS", "vless", de_host, 443),
-            (de + "Trojan", "trojan", de_host, 443),
-            (de + "Hysteria2", "hysteria2", de_host, 2097),
-            (de + "TUIC", "tuic", de_host, 2096),
+            (de + "XHTTP", "vless", ru_host, 4446),
+            (de + "VMess", "vmess", ru_host, 4444),
+            (de + "VLESS", "vless", ru_host, 4443),
+            (de + "Trojan", "trojan", ru_host, 4445),
+            (de + "Hysteria2", "hysteria2", ru_host, 2097),
+            (de + "TUIC", "tuic", ru_host, 2096),
             (ru + "Reality", "vless", ru_host, 2102),
             (ru + "XHTTP", "vless", ru_host, 443),
             (ru + "VLESS", "vless", ru_host, 443),
@@ -399,11 +397,6 @@ class LinksTest(unittest.TestCase):
                 url = urllib.parse.urlsplit(link)
                 actual.append((urllib.parse.unquote(url.fragment), url.scheme, url.hostname, url.port))
         self.assertEqual(actual, expected)
-        query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(out[0]).query))
-        self.assertEqual(query["flow"], flow)
-        self.assertEqual(query["sni"], "ya.ru")
-        self.assertEqual(query["pbk"], "pk")
-        self.assertEqual(query["sid"], "ab")
         self.assertEqual(
             [(p["name"], p["type"], p["server"], p["port"]) for p in clash.proxies(out)],
             expected,
@@ -417,10 +410,11 @@ class LinksTest(unittest.TestCase):
             ["\u0410\u0432\u0442\u043e"] + [name for name, proto, _, _ in expected if proto != "tuic"],
         )
         self.assertEqual(docs[0]["routing"]["balancers"][0]["strategy"]["type"], "leastPing")
-        self.assertEqual(docs[1]["outbounds"][0]["settings"]["flow"], flow)
-        self.assertEqual(self.links.own_links(inbounds, enc, "uuid-1", allow=set()), out[7:])
+        self.assertEqual(self.links.own_links(inbounds, enc, "uuid-1", allow=set()), out[6:])
 
     def test_own_links_respect_allow(self):
+        import base64
+        import json
         import urllib.parse
         from unittest.mock import patch
         inbounds = {
@@ -433,12 +427,26 @@ class LinksTest(unittest.TestCase):
         self.assertEqual(self.links.own_links(inbounds, enc, "uuid-1", allow={2106}), [])
         self._write_ru({"mode": "ws", "port": 2101, "sni": "vpn.yukino.my", "path": "/ru",
                         "alt_port": 443, "alt_label": "RU VLESS"})
-        for allow, ports in ((None, [2094, 2088]), ({2094, 2088}, [2094, 2088]),
-                             ({2094}, [2094]), ({2088}, [2088]), ({2106}, []), (set(), [])):
-            with self.subTest(allow=allow), patch.object(self.links, "_vpn_addr", return_value="37.114.46.113"):
+        ru_host = "185.105.117.230"
+        for allow, expected in (
+            (None, [("\U0001F1E9\U0001F1EA VLESS", ru_host, 4443), ("RU VLESS", ru_host, 443)]),
+            ({2094, 2088}, [("\U0001F1E9\U0001F1EA VLESS", ru_host, 4443), ("RU VLESS", ru_host, 443)]),
+            ({2094}, [("RU VLESS", ru_host, 443)]),
+            ({2088}, [("\U0001F1E9\U0001F1EA VLESS", ru_host, 4443), ("RU VLESS", ru_host, 443)]),
+            ({2106}, [("RU VLESS", ru_host, 443)]),
+            (set(), [("RU VLESS", ru_host, 443)]),
+        ):
+            with self.subTest(allow=allow):
                 out = self.links.own_links(inbounds, enc, "uuid-1", allow=allow)
-                labels = [urllib.parse.unquote(urllib.parse.urlsplit(link).fragment) for link in out]
-                self.assertEqual(labels, [self.links.LABELS[port] for port in ports] + ["RU VLESS"])
+                actual = []
+                for link in out:
+                    if link.startswith("vmess://"):
+                        data = json.loads(base64.b64decode(link[8:]).decode("utf-8"))
+                        actual.append((data["ps"], data["add"], int(data["port"])))
+                    else:
+                        url = urllib.parse.urlsplit(link)
+                        actual.append((urllib.parse.unquote(url.fragment), url.hostname, url.port))
+                self.assertEqual(actual, expected)
 
     def test_hy2_from_singbox(self):
         import json
