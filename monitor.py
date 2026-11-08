@@ -37,6 +37,10 @@ RU_PORTS = {
     2104: "Trojan RU",
     2102: "Reality RU",
     2106: "XHTTP RU",
+    4443: "DE VLESS relay RU",
+    4444: "DE VMess relay RU",
+    4445: "DE Trojan relay RU",
+    4446: "DE XHTTP relay RU",
 }
 
 SERVICES = {
@@ -282,15 +286,38 @@ def _exit_checks():
     import happ
 
     picks = []
+    seen = set()
     try:
         for link in _exit_links():
             u = urllib.parse.urlsplit(link)
             q = dict(urllib.parse.parse_qsl(u.query))
-            if link.startswith("hysteria2://") and u.hostname in (IP_DE, IP_RU) and u.port == 2097:
-                picks.append(("exit:de_hy2", "DE Hysteria2", link, IP_DE))
-            elif (link.startswith("vless://") and u.hostname == IP_RU
-                  and u.port == 443 and (q.get("type") or "").lower() == "ws"):
-                picks.append(("exit:ru_vless", "RU VLESS", link, IP_RU))
+            label = u.fragment and urllib.parse.unquote(u.fragment) or ""
+            if link.startswith("vmess://"):
+                try:
+                    body = link[8:].split("#", 1)[0]
+                    data = json.loads(base64.b64decode(body + "=" * (-len(body) % 4)).decode("utf-8", "replace"))
+                    label = str(data.get("ps") or label)
+                    vm_host = str(data.get("add") or "")
+                    vm_port = int(data.get("port") or 0)
+                except Exception:
+                    vm_host, vm_port = "", 0
+            else:
+                vm_host, vm_port = u.hostname or "", u.port or 0
+
+            if link.startswith("hysteria2://") and vm_host in (IP_DE, IP_RU) and vm_port == 2097 and "de_hy2" not in seen:
+                picks.append(("exit:de_hy2", "DE Hysteria2", link, IP_DE)); seen.add("de_hy2")
+            elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 443
+                  and (q.get("type") or "").lower() == "ws" and "ru_vless" not in seen):
+                picks.append(("exit:ru_vless", "RU VLESS", link, IP_RU)); seen.add("ru_vless")
+            elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4443
+                  and (q.get("type") or "").lower() == "ws" and "de_vless" not in seen):
+                picks.append(("exit:de_vless", "DE VLESS", link, IP_DE)); seen.add("de_vless")
+            elif (link.startswith("vmess://") and vm_host == IP_RU and vm_port == 443
+                  and "RU VMess" in label and "ru_vmess" not in seen):
+                picks.append(("exit:ru_vmess", "RU VMess", link, IP_RU)); seen.add("ru_vmess")
+            elif (link.startswith("trojan://") and vm_host == IP_RU and vm_port == 443
+                  and "RU Trojan" in label and "ru_trojan" not in seen):
+                picks.append(("exit:ru_trojan", "RU Trojan", link, IP_RU)); seen.add("ru_trojan")
     except Exception as exc:
         return {}, ["выход: %s" % exc]
     state = {}
