@@ -79,7 +79,7 @@ def is_admin(tg_id):
 
 
 def _allowed(tg_id):
-    return access.tg_allowed(tg_id)
+    return is_admin(tg_id)
 
 
 PRIVATE_TEXT = "VPN доступен по личному списку.\nДля получения личной подписки напишите @DanyaVoredom\n\nПоддержка доступна: /support или кнопка ниже."
