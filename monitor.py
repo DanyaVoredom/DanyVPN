@@ -304,24 +304,33 @@ def _exit_checks():
             else:
                 vm_host, vm_port = u.hostname or "", u.port or 0
 
-            if link.startswith("hysteria2://") and vm_host in (IP_DE, IP_RU) and vm_port == 2097 and "de_hy2" not in seen:
-                picks.append(("exit:de_hy2", "DE Hysteria2", link, IP_DE)); seen.add("de_hy2")
-            elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 443
+            if (link.startswith("vless://") and vm_host == IP_RU and vm_port == 443
                   and (q.get("type") or "").lower() == "ws" and "ru_vless" not in seen):
-                picks.append(("exit:ru_vless", "RU VLESS", link, IP_RU)); seen.add("ru_vless")
+                picks.append(("exit:ru_vless", "RU VLESS", link, IP_RU, "ru")); seen.add("ru_vless")
             elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4443
                   and (q.get("type") or "").lower() == "ws" and "de_vless" not in seen):
-                picks.append(("exit:de_vless", "DE VLESS", link, IP_DE)); seen.add("de_vless")
+                picks.append(("exit:de_vless", "DE VLESS", link, IP_DE, "ru")); seen.add("de_vless")
             elif (link.startswith("vmess://") and vm_host == IP_RU and vm_port == 443
                   and "RU VMess" in label and "ru_vmess" not in seen):
-                picks.append(("exit:ru_vmess", "RU VMess", link, IP_RU)); seen.add("ru_vmess")
+                picks.append(("exit:ru_vmess", "RU VMess", link, IP_RU, "ru")); seen.add("ru_vmess")
             elif (link.startswith("trojan://") and vm_host == IP_RU and vm_port == 443
                   and "RU Trojan" in label and "ru_trojan" not in seen):
-                picks.append(("exit:ru_trojan", "RU Trojan", link, IP_RU)); seen.add("ru_trojan")
+                picks.append(("exit:ru_trojan", "RU Trojan", link, IP_RU, "ru")); seen.add("ru_trojan")
     except Exception as exc:
         return {}, ["выход: %s" % exc]
-    ru_state, ru_problems = _ru_exit_checks(picks)
-    return ru_state, ru_problems
+    state = {}
+    problems = []
+    de_picks = [p for p in picks if p[4] == "de"]
+    ru_picks = [p for p in picks if p[4] == "ru"]
+    for index, (key, label, link, expected, _) in enumerate(de_picks):
+        ok, ip = _run_exit_check(happ, index, key, label, link, expected)
+        state[key] = ok
+        if not ok:
+            problems.append("выход %s: %s вместо %s" % (label, ip or "нет ответа", expected))
+    ru_state, ru_problems = _ru_exit_checks([(k, l, ln, e) for k, l, ln, e, _ in ru_picks])
+    state.update(ru_state)
+    problems.extend(ru_problems)
+    return state, problems
 
 
 def _run_exit_check(happ, index, key, label, link, expected):
