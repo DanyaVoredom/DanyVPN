@@ -320,61 +320,147 @@ def _exit_checks():
                 picks.append(("exit:ru_trojan", "RU Trojan", link, IP_RU)); seen.add("ru_trojan")
     except Exception as exc:
         return {}, ["выход: %s" % exc]
-    state = {}
-    problems = []
-    for index, (key, label, link, expected) in enumerate(picks):
+    ru_state, ru_problems = _ru_exit_checks(picks)
+    return ru_state, ru_problems
+
+
+def _run_exit_check(happ, index, key, label, link, expected):
+    proxy = None
+    for prefix, func in happ.CONVERTERS:
+        if link.startswith(prefix):
+            proxy = func(link)
+            break
+    if not proxy:
+        return False, "не удалось разобрать"
+    cfg = happ._base("test", [proxy, happ.DIRECT, happ.BLOCK],
+                     [{"type": "field", "network": "tcp,udp", "outboundTag": "proxy"}])
+    port = 39080 + index * 10
+    for offset, inbound in enumerate(cfg["inbounds"]):
+        inbound["port"] = port + offset
+    fd, path = tempfile.mkstemp(suffix=".json")
+    os.close(fd)
+    proc = None
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False)
+        proc = subprocess.Popen([XRAY, "run", "-config", path],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if not _wait_port(port):
+            return False, "xray не запустился"
+        r = subprocess.run(
+            ["curl", "-s", "-m", "15", "--socks5-hostname", "127.0.0.1:%d" % port,
+             "https://api.ipify.org"],
+            capture_output=True, text=True, timeout=20,
+        )
+        ip = r.stdout.strip()
+        return ip == expected, ip
+    except Exception as exc:
+        return False, str(exc)
+    finally:
+        if proc:
+            try:
+                proc.terminate()
+                proc.wait(5)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def _ru_exit_checks(picks):
+    import happ
+    ru = []
+    for key, label, link, expected in picks:
+        host = ""
+        if link.startswith("vmess://"):
+            try:
+                body = link[8:].split("#", 1)[0]
+                data = json.loads(base64.b64decode(body + "=" * (-len(body) % 4)).decode("utf-8", "replace"))
+                host = str(data.get("add") or "")
+            except Exception:
+                pass
+        else:
+            host = urllib.parse.urlsplit(link).hostname or ""
+        if host == IP_RU:
+            ru.append((key, label, link, expected))
+    if not ru:
+        return {}, []
+    items = []
+    for index, (key, label, link, expected) in enumerate(ru):
         proxy = None
         for prefix, func in happ.CONVERTERS:
             if link.startswith(prefix):
-                proxy = func(link)
-                break
+                proxy = func(link); break
         if not proxy:
-            state[key] = False
-            problems.append("выход %s: не удалось разобрать" % label)
+            items.append({"key": key, "label": label, "expected": expected, "config": None})
             continue
         cfg = happ._base("test", [proxy, happ.DIRECT, happ.BLOCK],
                          [{"type": "field", "network": "tcp,udp", "outboundTag": "proxy"}])
-        port = 39080 + index * 10
+        port = 39280 + index * 10
         for offset, inbound in enumerate(cfg["inbounds"]):
             inbound["port"] = port + offset
-        fd, path = tempfile.mkstemp(suffix=".json")
-        os.close(fd)
-        proc = None
-        try:
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(cfg, f, ensure_ascii=False)
-            proc = subprocess.Popen([XRAY, "run", "-config", path],
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            if not _wait_port(port):
-                state[key] = False
-                problems.append("выход %s: xray не запустился" % label)
-            else:
-                r = subprocess.run(
-                    ["curl", "-s", "-m", "15", "--socks5-hostname", "127.0.0.1:%d" % port,
-                     "https://api.ipify.org"],
-                    capture_output=True, text=True, timeout=20,
-                )
-                ip = r.stdout.strip()
-                state[key] = ip == expected
-                if ip != expected:
-                    problems.append("выход %s: %s вместо %s" % (label, ip or "нет ответа", expected))
-        except Exception as exc:
-            state[key] = False
-            problems.append("выход %s: %s" % (label, exc))
-        finally:
-            if proc:
-                try:
-                    proc.terminate()
-                    proc.wait(5)
-                except Exception:
-                    try:
-                        proc.kill()
-                    except Exception:
-                        pass
+        items.append({"key": key, "label": label, "expected": expected, "config": cfg, "port": port})
+    payload = base64.b64encode(json.dumps(items, ensure_ascii=False).encode("utf-8")).decode("ascii")
+    remote = r'''import base64,json,subprocess,tempfile,time,os,sys
+items=json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+XRAY="/usr/local/x-ui/bin/xray-linux-amd64"
+out=[]
+for it in items:
+    if not it.get('config'):
+        out.append([it['key'],False,'не удалось разобрать',it['label'],it['expected']]); continue
+    fd,path=tempfile.mkstemp(suffix='.json'); os.close(fd)
+    open(path,'w',encoding='utf-8').write(json.dumps(it['config'],ensure_ascii=False))
+    proc=subprocess.Popen([XRAY,'run','-config',path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        okp=False
+        for _ in range(40):
             try:
-                os.unlink(path)
-            except OSError:
-                pass
+                import socket; s=socket.socket(); s.settimeout(0.2); s.connect(('127.0.0.1',it['port'])); s.close(); okp=True; break
+            except Exception: time.sleep(0.2)
+        if not okp:
+            out.append([it['key'],False,'xray не запустился',it['label'],it['expected']]); continue
+        r=subprocess.run(['curl','-s','-m','15','--socks5-hostname','127.0.0.1:%d'%it['port'],'https://api.ipify.org'], capture_output=True, text=True, timeout=20)
+        ip=r.stdout.strip()
+        out.append([it['key'], ip==it['expected'], ip, it['label'], it['expected']])
+    except Exception as e:
+        out.append([it['key'],False,str(e),it['label'],it['expected']])
+    finally:
+        try: proc.terminate(); proc.wait(5)
+        except Exception:
+            try: proc.kill()
+            except Exception: pass
+        try: os.unlink(path)
+        except Exception: pass
+print(json.dumps(out, ensure_ascii=False))
+'''
+    try:
+        r = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+             "-o", "StrictHostKeyChecking=yes", "-o", "LogLevel=ERROR",
+             "-o", "UserKnownHostsFile=" + RU_KNOWN_HOSTS,
+             "-i", RU_KEY, RU_HOST, "python3", "-", payload],
+            input=remote, capture_output=True, text=True, timeout=120,
+        )
+        rows = json.loads(r.stdout.strip() or "[]") if r.returncode == 0 else []
+    except Exception as exc:
+        return {k: False for k, *_ in ru}, ["выход RU: %s" % exc]
+    state = {}
+    problems = []
+    got = {row[0]: row for row in rows}
+    for key, label, _, expected in ru:
+        row = got.get(key)
+        if not row:
+            state[key] = False
+            problems.append("выход %s: нет ответа" % label)
+        else:
+            state[key] = bool(row[1])
+            if not row[1]:
+                problems.append("выход %s: %s вместо %s" % (label, row[2] or "нет ответа", expected))
     return state, problems
 
 
