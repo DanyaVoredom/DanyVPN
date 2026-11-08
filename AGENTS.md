@@ -63,13 +63,13 @@
 
 - 13 profiles, 6 DE via RU and 7 RU. Do not add two profiles with the same protocol and server.
 - Labels are flag plus protocol only. Do not use "Игровой", "(рекомендуется)", or white/black-list wording.
-- Keep exactly one `Авто` group: Clash `url-test`, Happ `leastPing`.
+- Clash has 3 `url-test` groups: `Авто` (all), `Авто Россия`, `Авто Германия`. Happ has 3 leastPing configs with the same names. Default rule/match uses `Авто`.
 - Profile order is `links.MAIN_ORDER`. A new profile touches `links.py`, `clash.py`, `happ.py`, `monitor.py`, and `tests.py`; add the port to `subs.PUBLIC_PORTS` if it is a DE inbound, and to `deploy/ru_reality.py` plus the RU secret if it is an RU inbound.
 - Reality is the only protocol allowed a foreign SNI. DE Reality is not published through the RU relay. RU Reality uses vpn.yukino.my, dest 127.0.0.1:443, port 2102; the RU provider drops TLS with SNI ya.ru, so do not switch it back. All other TLS profiles must use the domain on their certificate.
-- Happ has no TUIC converter: 13 links produce 11 configs plus one auto config. This is expected.
+- Happ has no TUIC converter: 13 links produce 11 configs plus 3 auto configs. This is expected.
 
 ## Verify after changes
 
 - `python -m unittest tests`.
-- Fetch /s/<sub_id> and its ?format=clash and ?format=json variants. Expect 13 profiles, one Авто group, and correct server and protocol in every label.
+- Fetch /s/<sub_id> and its ?format=clash and ?format=json variants. Expect 13 profiles, `Авто`/`Авто Россия`/`Авто Германия` groups, and correct server and protocol in every label.
 - Run the monitor on DE and expect all states true.

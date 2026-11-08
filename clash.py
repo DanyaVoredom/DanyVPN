@@ -3,7 +3,11 @@ import json
 import urllib.parse
 
 AUTO_NAME = "\u0410\u0432\u0442\u043e"
+AUTO_RU = "\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f"
+AUTO_DE = "\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"
 TEST_URL = "https://www.gstatic.com/generate_204"
+RU_FLAG = "\U0001F1F7\U0001F1FA"
+DE_FLAG = "\U0001F1E9\U0001F1EA"
 
 
 def _scalar(value):
@@ -244,18 +248,29 @@ def proxies(links):
     return out
 
 
-def subscription(links):
-    items = proxies(links)
-    if not items:
-        return ""
-    groups = [{
-        "name": AUTO_NAME,
+def _auto_group(name, names):
+    return {
+        "name": name,
         "type": "url-test",
         "url": TEST_URL,
         "interval": 300,
         "tolerance": 50,
-        "proxies": [item["name"] for item in items],
-    }]
+        "proxies": names,
+    }
+
+
+def subscription(links):
+    items = proxies(links)
+    if not items:
+        return ""
+    names = [item["name"] for item in items]
+    ru_names = [item["name"] for item in items if item["name"].startswith(RU_FLAG)]
+    de_names = [item["name"] for item in items if item["name"].startswith(DE_FLAG)]
+    groups = [_auto_group(AUTO_NAME, names)]
+    if ru_names:
+        groups.append(_auto_group(AUTO_RU, ru_names))
+    if de_names:
+        groups.append(_auto_group(AUTO_DE, de_names))
     config = {
         "mixed-port": 7890,
         "allow-lan": False,

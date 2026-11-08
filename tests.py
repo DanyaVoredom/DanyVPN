@@ -402,12 +402,17 @@ class LinksTest(unittest.TestCase):
             expected,
         )
         clash_text = clash.subscription(out)
-        self.assertEqual(clash_text.count('name: "\u0410\u0432\u0442\u043e"'), 1)
-        self.assertEqual(clash_text.count('type: "url-test"'), 1)
+        self.assertIn('name: "\u0410\u0432\u0442\u043e"', clash_text)
+        self.assertIn('name: "\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f"', clash_text)
+        self.assertIn('name: "\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"', clash_text)
+        self.assertEqual(clash_text.count('type: "url-test"'), 3)
+        self.assertIn("MATCH,\u0410\u0432\u0442\u043e", clash_text)
         docs = json.loads(happ.subscription(out))
+        profile_names = [name for name, proto, _, _ in expected if proto != "tuic"]
         self.assertEqual(
             [doc["remarks"] for doc in docs],
-            ["\u0410\u0432\u0442\u043e"] + [name for name, proto, _, _ in expected if proto != "tuic"],
+            ["\u0410\u0432\u0442\u043e", "\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f",
+             "\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"] + profile_names,
         )
         self.assertEqual(docs[0]["routing"]["balancers"][0]["strategy"]["type"], "leastPing")
         self.assertEqual(self.links.own_links(inbounds, enc, "uuid-1", allow=set()), out[6:])
