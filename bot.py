@@ -44,6 +44,7 @@ BOT_COMMANDS = [
     BotCommand(command="start", description="Главное меню"),
     BotCommand(command="vpn", description="Получить VPN"),
     BotCommand(command="sub", description="Моя подписка"),
+    BotCommand(command="support", description="Поддержка"),
     BotCommand(command="help", description="Помощь"),
     BotCommand(command="donate", description="Поддержать проект"),
     BotCommand(command="admin", description="Админка"),
@@ -81,7 +82,7 @@ def _allowed(tg_id):
     return access.tg_allowed(tg_id)
 
 
-PRIVATE_TEXT = "VPN теперь только для личного списка."
+PRIVATE_TEXT = "VPN доступен по личному списку.\nДля получения личной подписки напишите @DanyaVoredom\n\nПоддержка доступна: /support или кнопка ниже."
 
 
 def _parse_number(text, minimum, maximum=0):
@@ -157,7 +158,7 @@ async def _ensure_sub(tg_id):
 @dp.message(CommandStart())
 async def cmd_start(m: Message):
     if not _allowed(m.from_user.id):
-        await m.answer(PRIVATE_TEXT)
+        await m.answer(PRIVATE_TEXT, reply_markup=kb.private_kb())
         return
     _, fresh, sub_id = await _ensure_sub(m.from_user.id)
     await _send_menu(m, MENU_TEXT)
@@ -299,10 +300,12 @@ async def cmd_sub(m: Message):
         logger.warning("qr sub: %s", e)
 
 
+@dp.message(Command("support"))
 @dp.message(F.text == "Поддержка")
 async def cmd_support(m: Message):
     await m.answer(
-        "Напиши вопрос сюда. Можно текстом или файлом. Ответ придёт в этот же чат."
+        "Напиши вопрос сюда. Можно текстом или файлом. Ответ придёт в этот же чат.",
+        reply_markup=kb.support_kb(),
     )
 
 
@@ -539,6 +542,7 @@ async def cb_export(c: CallbackQuery):
 _broadcast_waiting = set()
 _broadcast_running = set()
 _broadcast_tasks = set()
+_addsub_waiting = set()
 
 
 @dp.callback_query(F.data == "adm:broadcast")
@@ -549,6 +553,19 @@ async def cb_broadcast(c: CallbackQuery):
     _broadcast_waiting.add(c.from_user.id)
     await c.message.edit_text(
         "Пришли текст рассылки одним сообщением. Отмена: /cancel",
+        reply_markup=kb.admin_kb(),
+    )
+    await c.answer()
+
+
+@dp.callback_query(F.data == "adm:addsub")
+async def cb_addsub(c: CallbackQuery):
+    if not is_admin(c.from_user.id):
+        await c.answer()
+        return
+    _addsub_waiting.add(c.from_user.id)
+    await c.message.edit_text(
+        "Пришли Telegram ID пользователя одним сообщением. Отмена: /cancel",
         reply_markup=kb.admin_kb(),
     )
     await c.answer()
@@ -787,6 +804,30 @@ async def on_text(m: Message):
         return
 
     if is_admin(m.from_user.id):
+        if m.from_user.id in _addsub_waiting:
+            _addsub_waiting.discard(m.from_user.id)
+            if m.text.strip().lower() in ("/cancel", "отмена", "cancel"):
+                await m.answer("Отменено.", reply_markup=kb.admin_kb())
+                return
+            raw = m.text.strip().replace(" ", "")
+            try:
+                tg_id = int(raw)
+            except ValueError:
+                tg_id = 0
+            if tg_id <= 0:
+                await m.answer("Нужен числовой Telegram ID.", reply_markup=kb.admin_kb())
+                return
+            sub_id, created = await asyncio.to_thread(subs.ensure_sub_id, tg_id, True)
+            if not sub_id:
+                await m.answer("Не удалось создать подписку.", reply_markup=kb.admin_kb())
+                return
+            url = "%s/s/%s" % (config.SUB_BASE_URL, sub_id)
+            status = "создана" if created else "уже есть"
+            await m.answer(
+                "Подписка %s для tg_%d\n%s" % (status, tg_id, url),
+                reply_markup=kb.admin_kb(),
+            )
+            return
         if m.from_user.id in _broadcast_waiting:
             _broadcast_waiting.discard(m.from_user.id)
             if m.text.strip().lower() in ("/cancel", "отмена", "cancel"):

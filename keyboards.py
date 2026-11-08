@@ -72,6 +72,15 @@ def support_kb():
     )
 
 
+def private_kb():
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="Написать @DanyaVoredom", url="https://t.me/DanyaVoredom")],
+            [InlineKeyboardButton(text="Поддержка", callback_data="menu:support")],
+        ]
+    )
+
+
 def start_kb(is_admin_user=False):
     rows = [
         [InlineKeyboardButton(text="Получить VPN", callback_data="menu:vpn")],
@@ -90,6 +99,7 @@ def admin_kb():
             [InlineKeyboardButton(text="Мониторинг", callback_data="adm:monitor")],
             [InlineKeyboardButton(text="Подключения", callback_data="adm:conn")],
             [InlineKeyboardButton(text="Статистика", callback_data="adm:stats")],
+            [InlineKeyboardButton(text="Добавить подписку", callback_data="adm:addsub")],
             [InlineKeyboardButton(text="Юзеры", callback_data="adm:users")],
             [InlineKeyboardButton(text="Экспорт юзеров", callback_data="adm:export")],
             [InlineKeyboardButton(text="Рассылка", callback_data="adm:broadcast")],

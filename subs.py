@@ -127,13 +127,13 @@ def _schedule_xui_restart():
     _restart_event.set()
 
 
-def ensure_sub_id(tg_id):
+def ensure_sub_id(tg_id, bypass_access=False):
     try:
         if not tg_id or int(tg_id) <= 0:
             return "", False
     except (TypeError, ValueError):
         return "", False
-    if not access.tg_allowed(tg_id):
+    if not bypass_access and not access.tg_allowed(tg_id):
         return "", False
     created = False
     with _client_lock:
