@@ -90,6 +90,7 @@ def _vless(link):
         proxy["reality-opts"] = {
             "public-key": q.get("pbk") or "",
             "short-id": q.get("sid") or "",
+            "support-x25519mlkem768": True,
         }
         proxy["client-fingerprint"] = q.get("fp") or "chrome"
     if q.get("flow"):

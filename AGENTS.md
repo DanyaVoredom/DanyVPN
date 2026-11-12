@@ -67,6 +67,7 @@
 - Clash has 3 `url-test` groups: `Авто` (all), `Авто Россия`, `Авто Германия`. Happ has 3 leastPing configs with the same names. Default rule/match uses `Авто`.
 - Profile order is `links.MAIN_ORDER`. A new profile touches `links.py`, `clash.py`, `happ.py`, `monitor.py`, and `tests.py`; add the port to `subs.PUBLIC_PORTS` if it is a DE inbound, and to `deploy/ru_reality.py` plus the RU secret if it is an RU inbound.
 - Reality is the only protocol allowed a foreign SNI. DE Reality via RU uses `game.37.114.46.113.sslip.io`, which must be present in the DE inbound `serverNames`; the RU provider drops TLS with Yandex/Mail SNI (`ya.ru`, `yandex.*`, `dzen.ru`, `mail.ru`) on relay ports. RU Reality uses vpn.yukino.my, dest 127.0.0.1:443, port 2102. All other TLS profiles must use the domain on their certificate.
+- Clash Reality proxies carry `support-x25519mlkem768: true`, otherwise mihomo drops the MLKEM key share and every Xray 26.9+ server rejects the handshake. Xray 26.7.11 (DE) also requires `minClientVer 0.0.0` in the inbound `realitySettings`, because mihomo sends client version 1.8.2.
 - Happ has no TUIC converter: 14 links produce 12 configs plus 3 auto configs. This is expected.
 
 ## Verify after changes

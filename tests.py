@@ -601,6 +601,13 @@ class ClashTest(unittest.TestCase):
         proxy = clash.proxies([link])[0]
         self.assertEqual(proxy["encryption"], "mlkem-test")
 
+    def test_reality_mlkem(self):
+        import clash
+        link = ("vless://u@1.2.3.4:443?encryption=none&security=reality&type=tcp"
+                "&sni=a.b&pbk=k&sid=s&fp=chrome#R")
+        proxy = clash.proxies([link])[0]
+        self.assertTrue(proxy["reality-opts"]["support-x25519mlkem768"])
+
     def test_skip_unsupported(self):
         import clash
         self.assertEqual(clash.subscription(["vless://u@1.2.3.4:443?type=grpc"]), "")
