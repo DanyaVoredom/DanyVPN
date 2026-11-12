@@ -49,6 +49,16 @@ def validate():
         if bad_client_flow:
             problems.append("порт 2094: у %d клиентов пустой flow в clients" % bad_client_flow)
 
+        row = con.execute("select stream_settings from inbounds where port=2094").fetchone()
+        if row:
+            try:
+                stream = json.loads(row["stream_settings"])
+            except Exception:
+                problems.append("порт 2094: битый json в stream_settings")
+            else:
+                if not stream.get("realitySettings", {}).get("minClientVer"):
+                    problems.append("порт 2094: нет minClientVer, mihomo не пройдёт reality")
+
         orphans = con.execute(
             "select count(*) from client_inbounds ci left join clients c on c.id=ci.client_id where c.id is null"
         ).fetchone()[0]
