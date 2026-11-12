@@ -354,7 +354,7 @@ class LinksTest(unittest.TestCase):
             2088: {"stream": {"network": "ws", "wsSettings": {"path": "/vl"}}},
             2092: {"stream": {"network": "ws", "wsSettings": {"path": "/tr"}}},
             2094: {"stream": {"realitySettings": {
-                "serverNames": ["ya.ru"], "shortIds": ["ab"], "publicKey": "pk",
+                "serverNames": ["ya.ru", self.links.TLS_NAME], "shortIds": ["ab"], "publicKey": "pk",
             }}},
             2106: {"stream": {"xhttpSettings": {"path": "/xh", "mode": "packet-up"}}},
         }
@@ -372,6 +372,7 @@ class LinksTest(unittest.TestCase):
         load_hy2.assert_called_once_with()
         load_singbox.assert_called_once_with()
         expected = [
+            (de + "Reality", "vless", ru_host, 4447),
             (de + "XHTTP", "vless", ru_host, 4446),
             (de + "VMess", "vmess", ru_host, 4444),
             (de + "VLESS", "vless", ru_host, 4443),
@@ -415,7 +416,13 @@ class LinksTest(unittest.TestCase):
              "\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"] + profile_names,
         )
         self.assertEqual(docs[0]["routing"]["balancers"][0]["strategy"]["type"], "leastPing")
-        self.assertEqual(self.links.own_links(inbounds, enc, "uuid-1", allow=set()), out[6:])
+        reality_link = [link for link in out if "@%s:4447?" % ru_host in link][0]
+        self.assertIn("security=reality", reality_link)
+        self.assertIn("sni=%s" % self.links.TLS_NAME, reality_link)
+        self.assertIn("pbk=pk", reality_link)
+        self.assertIn("sid=ab", reality_link)
+        self.assertIn("flow=%s" % urllib.parse.quote(flow, safe=""), reality_link)
+        self.assertEqual(self.links.own_links(inbounds, enc, "uuid-1", allow=set()), out[7:])
 
     def test_own_links_respect_allow(self):
         import base64
@@ -434,9 +441,11 @@ class LinksTest(unittest.TestCase):
                         "alt_port": 443, "alt_label": "RU VLESS"})
         ru_host = "185.105.117.230"
         for allow, expected in (
-            (None, [("\U0001F1E9\U0001F1EA VLESS", ru_host, 4443), ("RU VLESS", ru_host, 443)]),
-            ({2094, 2088}, [("\U0001F1E9\U0001F1EA VLESS", ru_host, 4443), ("RU VLESS", ru_host, 443)]),
-            ({2094}, [("RU VLESS", ru_host, 443)]),
+            (None, [("\U0001F1E9\U0001F1EA Reality", ru_host, 4447),
+                    ("\U0001F1E9\U0001F1EA VLESS", ru_host, 4443), ("RU VLESS", ru_host, 443)]),
+            ({2094, 2088}, [("\U0001F1E9\U0001F1EA Reality", ru_host, 4447),
+                            ("\U0001F1E9\U0001F1EA VLESS", ru_host, 4443), ("RU VLESS", ru_host, 443)]),
+            ({2094}, [("\U0001F1E9\U0001F1EA Reality", ru_host, 4447), ("RU VLESS", ru_host, 443)]),
             ({2088}, [("\U0001F1E9\U0001F1EA VLESS", ru_host, 4443), ("RU VLESS", ru_host, 443)]),
             ({2106}, [("RU VLESS", ru_host, 443)]),
             (set(), [("RU VLESS", ru_host, 443)]),

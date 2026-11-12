@@ -48,9 +48,10 @@
   - RU:4444 → DE:443 (VMess via Caddy, path /vm)
   - RU:4445 → DE:443 (Trojan via Caddy, path /tr)
   - RU:4446 → DE:443 (XHTTP via Caddy, path /xh)
+  - RU:4447 → DE:2094 (Reality)
   - RU:2096 → DE:2096 (TUIC UDP)
   - RU:2097 → DE:2097 (Hysteria2 UDP)
-- links.own_links() publishes 6 DE profiles via RU followed by 7 RU profiles. links.de_via_ru_links() generates the six DE relay profiles with VMess add/port rewritten inside its base64 payload. DE Reality is omitted because its authenticated handshake does not pass through the GRE relay.
+- links.own_links() publishes 7 DE profiles via RU followed by 7 RU profiles. links.de_via_ru_links() generates the seven DE relay profiles with VMess add/port rewritten inside its base64 payload and Reality SNI rewritten to VPN_TLS_NAME (`game.37.114.46.113.sslip.io`).
 
 ## x-ui
 
@@ -61,15 +62,15 @@
 
 ## Profiles
 
-- 13 profiles, 6 DE via RU and 7 RU. Do not add two profiles with the same protocol and server.
+- 14 profiles, 7 DE via RU and 7 RU. Do not add two profiles with the same protocol and server.
 - Labels are flag plus protocol only. Do not use "Игровой", "(рекомендуется)", or white/black-list wording.
 - Clash has 3 `url-test` groups: `Авто` (all), `Авто Россия`, `Авто Германия`. Happ has 3 leastPing configs with the same names. Default rule/match uses `Авто`.
 - Profile order is `links.MAIN_ORDER`. A new profile touches `links.py`, `clash.py`, `happ.py`, `monitor.py`, and `tests.py`; add the port to `subs.PUBLIC_PORTS` if it is a DE inbound, and to `deploy/ru_reality.py` plus the RU secret if it is an RU inbound.
-- Reality is the only protocol allowed a foreign SNI. DE Reality is not published through the RU relay. RU Reality uses vpn.yukino.my, dest 127.0.0.1:443, port 2102; the RU provider drops TLS with SNI ya.ru, so do not switch it back. All other TLS profiles must use the domain on their certificate.
-- Happ has no TUIC converter: 13 links produce 11 configs plus 3 auto configs. This is expected.
+- Reality is the only protocol allowed a foreign SNI. DE Reality via RU uses `game.37.114.46.113.sslip.io`, which must be present in the DE inbound `serverNames`; the RU provider drops TLS with Yandex/Mail SNI (`ya.ru`, `yandex.*`, `dzen.ru`, `mail.ru`) on relay ports. RU Reality uses vpn.yukino.my, dest 127.0.0.1:443, port 2102. All other TLS profiles must use the domain on their certificate.
+- Happ has no TUIC converter: 14 links produce 12 configs plus 3 auto configs. This is expected.
 
 ## Verify after changes
 
 - `python -m unittest tests`.
-- Fetch /s/<sub_id> and its ?format=clash and ?format=json variants. Expect 13 profiles, `Авто`/`Авто Россия`/`Авто Германия` groups, and correct server and protocol in every label.
+- Fetch /s/<sub_id> and its ?format=clash and ?format=json variants. Expect 14 profiles, `Авто`/`Авто Россия`/`Авто Германия` groups, and correct server and protocol in every label.
 - Run the monitor on DE and expect all states true.

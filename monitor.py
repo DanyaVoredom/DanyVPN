@@ -41,6 +41,7 @@ RU_PORTS = {
     4444: "DE VMess relay RU",
     4445: "DE Trojan relay RU",
     4446: "DE XHTTP relay RU",
+    4447: "DE Reality relay RU",
 }
 
 SERVICES = {
@@ -341,6 +342,9 @@ def _exit_checks():
             if (link.startswith("vless://") and vm_host == IP_RU and vm_port == 443
                   and (q.get("type") or "").lower() == "ws" and "ru_vless" not in seen):
                 picks.append(("exit:ru_vless", "RU VLESS", link, IP_RU, "ru")); seen.add("ru_vless")
+            elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4447
+                  and (q.get("security") or "").lower() == "reality" and "de_reality" not in seen):
+                picks.append(("exit:de_reality", "DE Reality", link, IP_DE, "de")); seen.add("de_reality")
             elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4443
                   and (q.get("type") or "").lower() == "ws" and "de_vless" not in seen):
                 picks.append(("exit:de_vless", "DE VLESS", link, IP_DE, "ru")); seen.add("de_vless")

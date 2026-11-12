@@ -470,7 +470,24 @@ def ports_for_sub_id(con, sub_id):
 
 
 DE_VIA_RU_PORT_MAP = {2053: 4444, 2088: 4443, 2092: 4445, 2106: 4446,
-                      2096: 2096, 2097: 2097}
+                      2094: 4447, 2096: 2096, 2097: 2097}
+
+
+def _replace_qs(link, key, value):
+    if "#" in link:
+        base, frag = link.split("#", 1)
+    else:
+        base, frag = link, None
+    if "?" not in base:
+        return link
+    head, query = base.split("?", 1)
+    parts = urllib.parse.parse_qsl(query, keep_blank_values=True)
+    parts = [(k, value if k == key else v) for k, v in parts]
+    q = urllib.parse.urlencode(parts, quote_via=urllib.parse.quote, safe="")
+    text = head + "?" + q
+    if frag is not None:
+        text += "#" + frag
+    return text
 
 
 def _vmess_via_ru(link, ru_host, port):
@@ -494,6 +511,15 @@ def _vmess_via_ru(link, ru_host, port):
 def de_via_ru_links(inbounds, enc, uuid, flow="", allow=None):
     """Build DE protocol links proxied via RU (GRE tunnel). Server = RU_HOST."""
     singbox = _load_singbox()
+    reality_sni = ""
+    try:
+        names = (inbounds[2094]["stream"].get("realitySettings") or {}).get("serverNames") or []
+        if TLS_NAME in names:
+            reality_sni = TLS_NAME
+        elif names:
+            reality_sni = names[0]
+    except Exception:
+        reality_sni = ""
     saved_vpn_addr = _vpn_addr
     saved_origin = ORIGIN_HOST
     try:
@@ -506,8 +532,6 @@ def de_via_ru_links(inbounds, enc, uuid, flow="", allow=None):
 
     out = {}
     for port, link in built.items():
-        if port == 2094:
-            continue
         new_port = DE_VIA_RU_PORT_MAP.get(port, port)
         if link.startswith("vmess://"):
             out[new_port] = _vmess_via_ru(link, RU_HOST, new_port)
@@ -530,9 +554,11 @@ def de_via_ru_links(inbounds, enc, uuid, flow="", allow=None):
                 port_end = idx
         suffix = rest[port_end:]
         new_link = link[:at_idx + 1] + RU_HOST + ":" + str(new_port) + suffix
+        if port == 2094 and reality_sni:
+            new_link = _replace_qs(new_link, "sni", reality_sni)
         out[new_port] = new_link
 
-    via_order = [4446, 4444, 4443, 4445, 2097, 2096]
+    via_order = [4447, 4446, 4444, 4443, 4445, 2097, 2096]
     # Deduplicate by port keeping first occurrence
     seen = set()
     result = []
