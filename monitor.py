@@ -175,6 +175,27 @@ def _sub_entries():
     return 0
 
 
+def _ru_sub_entries():
+    try:
+        import config
+        import links
+        con = sqlite3.connect("file:%s?mode=ro" % XUI_DB, uri=True)
+        con.row_factory = sqlite3.Row
+        row = con.execute(
+            "select uuid, flow, sub_id from clients where enable=1 and sub_id <> '' order by id limit 1"
+        ).fetchone()
+        if not row:
+            return SUB_MIN_ENTRIES
+        allow = links.ports_for_sub_id(con, row["sub_id"])
+        count = len(links.own_links(
+            links.read_inbounds(con), links.load_enc(), row["uuid"],
+            flow=row["flow"] or "", allow=allow))
+        return max(SUB_MIN_ENTRIES, count)
+    except Exception:
+        return SUB_MIN_ENTRIES
+    return SUB_MIN_ENTRIES
+
+
 def _expected_sub_entries():
     import links
     con = None
@@ -253,6 +274,45 @@ def _ru_checks():
         if not ok:
             problems.append("RU порт %d (%s)" % (port, label))
     return state, problems
+
+
+def _ru_sub_entries():
+    try:
+        remote_script = """
+import base64,sqlite3,urllib.request,config
+con=sqlite3.connect("/etc/x-ui/x-ui.db",uri=True)
+row=con.execute("select sub_id from clients where enable=1 and sub_id<>'' order by id limit 1").fetchone()
+if row and row[0]:
+    url="%s/s/%s" % (config.SUB_BASE_URL,row[0])
+    req=urllib.request.Request(url,headers={"User-Agent":"curl/8"})
+    raw=urllib.request.urlopen(req,timeout=10).read().decode().strip()
+    text=base64.b64decode(raw).decode()
+    print(len([l for l in text.splitlines() if "://" in l]))
+else:
+    print(0)
+"""
+        cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+               "-o", "StrictHostKeyChecking=yes", "-o", "LogLevel=ERROR",
+               "-o", "UserKnownHostsFile=" + RU_KNOWN_HOSTS,
+               "-i", RU_KEY, RU_HOST, "python3", "- <<'PY'", remote_script, "PY"]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
+        if r.returncode != 0:
+            return 0
+        return int(r.stdout.strip() or 0)
+    except Exception:
+        return 0
+
+
+def _ru_site_check():
+    try:
+        rc, out = _run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+                        "-o", "StrictHostKeyChecking=yes", "-o", "LogLevel=ERROR",
+                        "-o", "UserKnownHostsFile=" + RU_KNOWN_HOSTS,
+                        "-i", RU_KEY, RU_HOST, "curl", "-s", "-w", "%{http_code}", "-o", "/dev/null",
+                        "https://danyvpn.cloudpub.ru/"])
+        return out.strip() == "200"
+    except Exception:
+        return False
 
 
 def _wait_port(port, timeout=8):
@@ -545,6 +605,17 @@ def gather():
     if not sub_ok:
         problems.append("подписка: записей %d из %d" % (sub_count, expected))
 
+    ru_sub_count = _ru_sub_entries()
+    ru_sub_ok = ru_sub_count >= expected
+    state["ru:sub:entries"] = ru_sub_ok
+    if not ru_sub_ok:
+        problems.append("RU подписка: записей %d из %d" % (ru_sub_count, expected))
+
+    ru_site_ok = _ru_site_check()
+    state["ru:http:site"] = ru_site_ok
+    if not ru_site_ok:
+        problems.append("RU сайт cloudpub")
+
     du = shutil.disk_usage("/")
     free_gb = du.free / 1024 ** 3
     free_pct = du.free * 100 / du.total
@@ -653,6 +724,10 @@ def label_of(key):
     if kind == "ru":
         if name == "host":
             return "RU хост"
+        if name.startswith("sub"):
+            return "RU подписка (%s)" % name.split(":",1)[1]
+        if name.startswith("http"):
+            return "RU проверка %s" % name.split(":",1)[1]
         sub, value = name.split(":", 1)
         if sub == "svc":
             return "RU сервис " + RU_SERVICES.get(value, value)
