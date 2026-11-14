@@ -287,7 +287,7 @@ def _ru_sub_entries():
 
 
 def _mlkem_state(text):
-    reality = [line for line in text.splitlines() if "name:" in line and "Reality" in line]
+    reality = [line for line in text.splitlines() if "reality-opts:" in line]
     flags = text.count("support-x25519mlkem768: true")
     return len(reality) >= 2 and flags == len(reality)
 

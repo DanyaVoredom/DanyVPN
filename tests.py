@@ -169,6 +169,9 @@ class MonitorTest(unittest.TestCase):
             '  - name: "\U0001F1F7\U0001F1FA Reality"\n'
             '    reality-opts:\n'
             '      support-x25519mlkem768: true\n'
+            '  - name: "белые списки kremlin.ru"\n'
+            '    reality-opts:\n'
+            '      support-x25519mlkem768: true\n'
             '  - name: "\U0001F1E9\U0001F1EA VLESS"\n'
         )
         self.assertTrue(self.monitor._mlkem_state(good))
