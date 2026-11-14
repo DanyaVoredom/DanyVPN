@@ -439,6 +439,14 @@ def _exit_checks():
 
 
 def _run_exit_check(happ, index, key, label, link, expected):
+    ok, ip = _run_exit_check_once(happ, index, key, label, link, expected)
+    if ok:
+        return ok, ip
+    time.sleep(2)
+    return _run_exit_check_once(happ, index, key, label, link, expected)
+
+
+def _run_exit_check_once(happ, index, key, label, link, expected):
     proxy = None
     for prefix, func in happ.CONVERTERS:
         if link.startswith(prefix):
@@ -550,6 +558,14 @@ def _udp_exit_checks(picks):
                 capture_output=True, text=True, timeout=20,
             )
             ip = r.stdout.strip()
+            if ip != expected:
+                time.sleep(2)
+                r = subprocess.run(
+                    ["curl", "-s", "-m", "15", "--socks5-hostname", "127.0.0.1:%d" % port,
+                     "https://api.ipify.org"],
+                    capture_output=True, text=True, timeout=20,
+                )
+                ip = r.stdout.strip()
             state[key] = ip == expected
             if ip != expected:
                 problems.append("выход %s: %s вместо %s" % (label, ip or "нет ответа", expected))
@@ -627,6 +643,10 @@ for it in items:
             out.append([it['key'],False,'xray не запустился',it['label'],it['expected']]); continue
         r=subprocess.run(['curl','-s','-m','15','--socks5-hostname','127.0.0.1:%d'%it['port'],'https://api.ipify.org'], capture_output=True, text=True, timeout=20)
         ip=r.stdout.strip()
+        if ip!=it['expected']:
+            time.sleep(2)
+            r=subprocess.run(['curl','-s','-m','15','--socks5-hostname','127.0.0.1:%d'%it['port'],'https://api.ipify.org'], capture_output=True, text=True, timeout=20)
+            ip=r.stdout.strip()
         out.append([it['key'], ip==it['expected'], ip, it['label'], it['expected']])
     except Exception as e:
         out.append([it['key'],False,str(e),it['label'],it['expected']])

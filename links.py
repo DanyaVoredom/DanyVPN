@@ -11,6 +11,8 @@ SINGBOX = "/etc/sing-box/config.json"
 ENC_FILE = os.path.join(BASE_DIR, "vlessenc.json")
 SERVER_HOST = os.getenv("VPN_HOST", "37.114.46.113")
 TLS_NAME = os.getenv("VPN_TLS_NAME", "game.37.114.46.113.sslip.io")
+WHITELIST_SNI = os.getenv("VPN_WHITELIST_SNI", "kremlin.ru")
+RU_WHITELIST_SNI = os.getenv("VPN_RU_WHITELIST_SNI", "mos.ru")
 DROP_PORTS = {int(x) for x in os.getenv("VPN_DROP_PORTS", "").replace(" ", "").split(",") if x}
 REALITY_HOST = os.getenv("VPN_REALITY_HOST", "37.114.46.113")
 ORIGIN_HOST = os.getenv("VPN_ORIGIN_HOST", "37.114.46.113")
@@ -243,8 +245,9 @@ def _ru_reality_link(uuid, item=_MISSING):
     if not uuid or not sec.get("port") or not sec.get("public_key"):
         return []
     names = sec.get("server_names") or []
+    sni = RU_WHITELIST_SNI if RU_WHITELIST_SNI in names else (names[0] if names else "")
     params = {
-        "encryption": "none", "security": "reality", "sni": names[0] if names else "",
+        "encryption": "none", "security": "reality", "sni": sni,
         "fp": "chrome", "pbk": sec["public_key"], "sid": sec.get("short_id") or "",
         "type": "tcp", "headerType": "none", "flow": sec.get("flow") or REALITY_FLOW,
     }
@@ -525,7 +528,9 @@ def de_via_ru_links(inbounds, enc, uuid, flow="", allow=None):
     reality_sni = ""
     try:
         names = (inbounds[2094]["stream"].get("realitySettings") or {}).get("serverNames") or []
-        if TLS_NAME in names:
+        if WHITELIST_SNI in names:
+            reality_sni = WHITELIST_SNI
+        elif TLS_NAME in names:
             reality_sni = TLS_NAME
         elif names:
             reality_sni = names[0]

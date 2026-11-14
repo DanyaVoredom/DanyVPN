@@ -1,7 +1,7 @@
 import json
 import sqlite3
 
-from links import TLS_NAME
+from links import TLS_NAME, WHITELIST_SNI
 from subs import PUBLIC_PORTS
 
 XUI_DB = "/etc/x-ui/x-ui.db"
@@ -63,6 +63,9 @@ def validate():
                 if TLS_NAME not in (rs.get("serverNames") or []):
                     problems.append(
                         "порт 2094: в serverNames нет %s, RU-релей этот SNI не пропустит" % TLS_NAME)
+                if WHITELIST_SNI not in (rs.get("serverNames") or []):
+                    problems.append(
+                        "порт 2094: в serverNames нет %s, мобильные белые списки не пройдут" % WHITELIST_SNI)
 
         orphans = con.execute(
             "select count(*) from client_inbounds ci left join clients c on c.id=ci.client_id where c.id is null"

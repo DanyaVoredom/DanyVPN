@@ -323,9 +323,22 @@ class LinksTest(unittest.TestCase):
         self.assertEqual(len(links), 1)
         self.assertTrue(links[0].startswith("vless://uuid-1@185.105.117.230:2102?"))
         self.assertIn("security=reality", links[0])
+        self.assertIn("sni=ya.ru", links[0])
         self.assertIn("pbk=pk", links[0])
         self.assertIn("sid=ab", links[0])
         self.assertIn("flow=xtls-rprx-vision", links[0])
+
+    def test_ru_reality_whitelist_sni(self):
+        self._write_ru({
+            "host": "185.105.117.230",
+            "reality": {
+                "port": 2102, "public_key": "pk", "short_id": "ab",
+                "server_names": ["vpn.yukino.my", self.links.RU_WHITELIST_SNI],
+            },
+        })
+        links = self.links._ru_reality_link("uuid-1")
+        self.assertEqual(len(links), 1)
+        self.assertIn("sni=%s" % self.links.RU_WHITELIST_SNI, links[0])
 
     def test_ru_xhttp_link(self):
         self._write_ru({
@@ -599,6 +612,16 @@ class LinksTest(unittest.TestCase):
         self.assertIs(self.links._vpn_addr, addr)
         self.assertTrue(out[0].startswith("vless://uuid-1@185.105.117.230:4447?"))
 
+    def test_de_via_ru_whitelist_sni(self):
+        inbounds = {
+            2094: {"stream": {"realitySettings": {
+                "serverNames": ["ya.ru", self.links.TLS_NAME, self.links.WHITELIST_SNI],
+                "shortIds": ["ab"], "publicKey": "pk",
+            }}},
+        }
+        out = self.links.de_via_ru_links(inbounds, {}, "uuid-1")
+        self.assertIn("sni=%s" % self.links.WHITELIST_SNI, out[0])
+
     def test_reality_link(self):
         inbounds = {
             2094: {"stream": {"realitySettings": {
@@ -650,7 +673,7 @@ class XuiValidateTest(unittest.TestCase):
         old_db = xui_validate.XUI_DB
         try:
             good = {"realitySettings": {
-                "serverNames": ["ya.ru", links.TLS_NAME], "shortIds": ["ab"],
+                "serverNames": ["ya.ru", links.TLS_NAME, links.WHITELIST_SNI], "shortIds": ["ab"],
                 "publicKey": "pk", "minClientVer": "0.0.0"}}
             xui_validate.XUI_DB = self._db(tmp, good)
             self.assertEqual(xui_validate.validate(), [])
@@ -668,6 +691,7 @@ class XuiValidateTest(unittest.TestCase):
             xui_validate.XUI_DB = self._db(tmp, bad_sni)
             problems = xui_validate.validate()
             self.assertTrue(any(links.TLS_NAME in p for p in problems))
+            self.assertTrue(any(links.WHITELIST_SNI in p for p in problems))
         finally:
             xui_validate.XUI_DB = old_db
             shutil.rmtree(tmp, ignore_errors=True)
