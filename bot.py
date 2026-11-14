@@ -120,7 +120,8 @@ async def sub_text(tg_id, sub_id=None):
     url = "%s/s/%s" % (config.SUB_BASE_URL, sub_id)
     text = (
         f"VPN подписка:\n{url}\n"
-        "Скопируй и вставь ее в клиенте/приложении."
+        "Скопируй и вставь ее в клиенте/приложении.\n"
+        "Если интернет глушат, выбери в приложении профиль Авто - Обход глушилок."
     )
     if config.MTG_DOMAIN:
         mtg = await asyncio.to_thread(

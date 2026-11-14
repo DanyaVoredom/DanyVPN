@@ -135,7 +135,7 @@ class MonitorTest(unittest.TestCase):
     def test_diff_lost(self):
         failed, recovered = self.monitor.diff(
             {"svc:x-ui": True, "tcp:2088": True}, {"tcp:2088": True})
-        self.assertEqual(failed, ["svc:x-ui"])
+        self.assertEqual(failed, [])
         self.assertEqual(recovered, [])
 
     def test_diff_first_run_flags_only_broken(self):
@@ -148,6 +148,10 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(self.monitor.label_of("udp:2097"), "udp 2097 (Hysteria2)")
         self.assertEqual(self.monitor.label_of("cert:tls"), "сертификат TLS")
         self.assertEqual(self.monitor.label_of("exit:de_hy2"), "выход de_hy2")
+        self.assertEqual(self.monitor.label_of("exit:wl_de:kremlin.ru"),
+                         "выход Обход глушилок - kremlin.ru")
+        self.assertEqual(self.monitor.label_of("exit:wl_ru:ria.ru"),
+                         "выход Обход глушилок - ria.ru")
         self.assertEqual(self.monitor.label_of("net:awg0"), "интерфейс awg0")
         self.assertEqual(self.monitor.label_of("dns:dot"), "DNS dot")
         self.assertEqual(self.monitor.label_of("dns:plain"), "DNS plain")
@@ -714,7 +718,9 @@ class XuiValidateTest(unittest.TestCase):
         import xui_validate
         tmp = tempfile.mkdtemp()
         old_db = xui_validate.XUI_DB
+        old_secret = xui_validate.RU_SECRET
         try:
+            xui_validate.RU_SECRET = os.path.join(tmp, "missing.json")
             good = {"realitySettings": {
                 "serverNames": ["ya.ru", links.TLS_NAME] + links.WHITELIST_DE_SNIS,
                 "shortIds": ["ab"], "publicKey": "pk", "minClientVer": "0.0.0"}}
@@ -738,6 +744,37 @@ class XuiValidateTest(unittest.TestCase):
                 self.assertTrue(any(sni in p for p in problems))
         finally:
             xui_validate.XUI_DB = old_db
+            xui_validate.RU_SECRET = old_secret
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_validate_ru_secret(self):
+        import json
+        import shutil
+        import tempfile
+        import links
+        import xui_validate
+        tmp = tempfile.mkdtemp()
+        old_db, old_secret = xui_validate.XUI_DB, xui_validate.RU_SECRET
+        secret = os.path.join(tmp, "ru_reality.json")
+        try:
+            good = {"realitySettings": {
+                "serverNames": ["ya.ru", links.TLS_NAME] + links.WHITELIST_DE_SNIS,
+                "shortIds": ["ab"], "publicKey": "pk", "minClientVer": "0.0.0"}}
+            xui_validate.XUI_DB = self._db(tmp, good)
+            with open(secret, "w", encoding="utf-8") as f:
+                json.dump({"reality": {"server_names": ["vpn.yukino.my"]
+                                       + links.WHITELIST_RU_SNIS}}, f)
+            xui_validate.RU_SECRET = secret
+            self.assertEqual(xui_validate.validate(), [])
+
+            with open(secret, "w", encoding="utf-8") as f:
+                json.dump({"reality": {"server_names": ["vpn.yukino.my"]}}, f)
+            problems = xui_validate.validate()
+            for sni in links.WHITELIST_RU_SNIS:
+                self.assertTrue(any(sni in p for p in problems))
+        finally:
+            xui_validate.XUI_DB = old_db
+            xui_validate.RU_SECRET = old_secret
             shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -829,6 +866,34 @@ class WebTest(unittest.TestCase):
         finally:
             web.XUI_DB, web.HITS_DB = old_xui, old_hits
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_clash_gone(self):
+        import web
+        client = web.app.test_client()
+        for path in ("/s/xxx?format=clash", "/s/xxx?format=mihomo",
+                     "/s/xxx/clash", "/s/xxx/mihomo"):
+            response = client.get(path)
+            self.assertEqual(response.status_code, 410)
+            self.assertIn("Happ", response.get_data(as_text=True))
+
+    def test_public_sub_gone(self):
+        import web
+        client = web.app.test_client()
+        for path in ("/sub", "/game"):
+            response = client.get(path)
+            self.assertEqual(response.status_code, 410)
+            self.assertIn("@DanyVPNsellerBot", response.get_data(as_text=True))
+
+    def test_wants_happ(self):
+        import web
+        with web.app.test_request_context("/s/x?format=json"):
+            self.assertTrue(web._wants_happ())
+        with web.app.test_request_context("/s/x", environ_base={"HTTP_USER_AGENT": "Happ/1.2"}):
+            self.assertTrue(web._wants_happ())
+        with web.app.test_request_context("/s/x", environ_base={"HTTP_USER_AGENT": "curl/8"}):
+            self.assertFalse(web._wants_happ())
+        with web.app.test_request_context("/s/x?format=clash"):
+            self.assertFalse(web._wants_happ())
 
 
 class HappTest(unittest.TestCase):

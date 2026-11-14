@@ -1,0 +1,6 @@
+[Unit]
+Description=DanyVPN background CPU quota
+
+[Slice]
+CPUAccounting=true
+CPUQuota=100%

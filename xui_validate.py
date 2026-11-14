@@ -1,10 +1,12 @@
 import json
+import os
 import sqlite3
 
-from links import TLS_NAME, WHITELIST_DE_SNIS
+from links import TLS_NAME, WHITELIST_DE_SNIS, WHITELIST_RU_SNIS
 from subs import PUBLIC_PORTS
 
 XUI_DB = "/etc/x-ui/x-ui.db"
+RU_SECRET = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ru_reality.json")
 
 
 def _conn():
@@ -77,6 +79,17 @@ def validate():
         problems.append("ошибка чтения x-ui.db: %s" % e)
     finally:
         con.close()
+    if os.path.exists(RU_SECRET):
+        try:
+            with open(RU_SECRET, encoding="utf-8") as f:
+                sec = json.load(f)
+            names = (sec.get("reality") or {}).get("server_names") or []
+            for sni in WHITELIST_RU_SNIS:
+                if sni not in names:
+                    problems.append(
+                        "ru_reality.json: в server_names нет %s, RU белые списки не пройдут" % sni)
+        except Exception as e:
+            problems.append("ошибка чтения ru_reality.json: %s" % e)
     return problems
 
 

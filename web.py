@@ -12,8 +12,6 @@ import links
 BASE = os.path.dirname(os.path.abspath(__file__))
 XUI_DB = "/etc/x-ui/x-ui.db"
 SUB_DIR = "/var/www/xray-sub"
-SUB_B64 = os.path.join(SUB_DIR, "sub")
-GAME_B64 = os.path.join(SUB_DIR, "game")
 INDEX = os.path.join(BASE, "templates", "index.html")
 HITS_DB = os.getenv("HITS_DB", "/opt/DanyVPN/data/danyvpn.db")
 
@@ -110,6 +108,14 @@ def _wants_happ():
     return re.search(r"(?i)\bhapp\b", ua) is not None
 
 
+def _gone(body):
+    return Response(body, status=410, mimetype="text/plain")
+
+
+def _clash_gone():
+    return _gone("clash не поддерживается, используйте Happ")
+
+
 def _own(con, row, sub_id):
     return links.own_links(
         links.read_inbounds(con),
@@ -140,6 +146,8 @@ def healthz():
 @app.route("/s/<sub_id>")
 @app.route("/s/<sub_id>/sub")
 def personal(sub_id):
+    if request.args.get("format") in ("clash", "mihomo"):
+        return _clash_gone()
     con = _conn()
     try:
         row = _client_by_sub_id(con, sub_id)
@@ -160,6 +168,12 @@ def personal(sub_id):
         con.close()
 
 
+@app.route("/s/<sub_id>/clash")
+@app.route("/s/<sub_id>/mihomo")
+def clash_gone(sub_id):
+    return _clash_gone()
+
+
 @app.route("/s/<sub_id>/json")
 @app.route("/s/<sub_id>/happ")
 def happ_sub(sub_id):
@@ -177,20 +191,12 @@ def happ_sub(sub_id):
 
 @app.route("/sub")
 def public_sub():
-    full = SUB_B64
-    if not os.path.exists(full):
-        return Response("", mimetype="text/plain")
-    with open(full, "rb") as f:
-        return Response(f.read(), mimetype="text/plain")
+    return _gone("подписка устарела, получите новую в @DanyVPNsellerBot")
 
 
 @app.route("/game")
 def public_game():
-    full = GAME_B64
-    if not os.path.exists(full):
-        return Response("", mimetype="text/plain")
-    with open(full, "rb") as f:
-        return Response(f.read(), mimetype="text/plain")
+    return _gone("подписка устарела, получите новую в @DanyVPNsellerBot")
 
 
 @app.route("/<path:name>")

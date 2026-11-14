@@ -612,19 +612,3 @@ def _whitelist_links(inbounds, ru, de_links, ru_reality):
                                   "%s - %s" % (WHITELIST_LABEL, sni)))
     return out
 
-EXPIRED_PARTS = [
-    "Эта подписка устарела,",
-    "получите новую",
-    "в @DanyVPNsellerBot",
-]
-EXPIRED_UUID = "00000000-0000-0000-0000-000000000000"
-
-
-def expired_lines():
-    params = {"encryption": "none", "type": "tcp", "headerType": "none"}
-    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
-    out = []
-    for i, part in enumerate(EXPIRED_PARTS, 1):
-        frag = urllib.parse.quote(part)
-        out.append("vless://%s@127.0.0.1:%d?%s#%s" % (EXPIRED_UUID, i, q, frag))
-    return out

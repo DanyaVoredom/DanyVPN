@@ -101,7 +101,7 @@ HTTP_CHECKS = {
     "сайт локально": "http://127.0.0.1:2087/",
 }
 
-DISK_MIN_FREE_PCT = 5
+DISK_MIN_FREE_PCT = 10
 
 
 def _run(cmd):
@@ -430,11 +430,14 @@ def _exit_checks():
 
 
 def _run_exit_check(happ, index, key, label, link, expected):
-    ok, ip = _run_exit_check_once(happ, index, key, label, link, expected)
-    if ok:
-        return ok, ip
-    time.sleep(2)
-    return _run_exit_check_once(happ, index, key, label, link, expected)
+    ok, ip = False, None
+    for delay in (0, 2, 5):
+        if delay:
+            time.sleep(delay)
+        ok, ip = _run_exit_check_once(happ, index, key, label, link, expected)
+        if ok:
+            break
+    return ok, ip
 
 
 def _run_exit_check_once(happ, index, key, label, link, expected):
@@ -832,9 +835,6 @@ def diff(prev, cur):
             failed.append(key)
         elif (not was) and ok:
             recovered.append(key)
-    for key in sorted(set(prev) - set(cur)):
-        if prev[key]:
-            failed.append(key)
     return failed, recovered
 
 

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import base64
 import json
 import os
 import re
@@ -13,11 +12,6 @@ import subs
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 XUI_DB = "/etc/x-ui/x-ui.db"
 XRAY = "/usr/local/x-ui/bin/xray-linux-amd64"
-SUB_DIR = "/var/www/xray-sub"
-SUB_TXT = os.path.join(SUB_DIR, "sub.txt")
-SUB_B64 = os.path.join(SUB_DIR, "sub")
-GAME_TXT = os.path.join(SUB_DIR, "game.txt")
-GAME_B64 = os.path.join(SUB_DIR, "game")
 
 
 def _gen_pair():
@@ -57,14 +51,6 @@ def _sync_enc(inbounds, enc):
     return changed
 
 
-def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, path)
-
-
 def main():
     enc = links.load_enc()
     con = sqlite3.connect("file:%s?mode=ro" % XUI_DB, uri=True, timeout=30)
@@ -80,15 +66,7 @@ def main():
     except Exception as e:
         print("vlessenc sync failed: %s" % e)
     added = subs.sync_all_inbounds()
-
-    expired = "\n".join(links.expired_lines()) + "\n"
-    encoded = base64.b64encode(expired.encode("utf-8")).decode("ascii")
-    _write(SUB_TXT, expired)
-    _write(SUB_B64, encoded)
-    _write(GAME_TXT, expired)
-    _write(GAME_B64, encoded)
     print("client_inbounds synced: %d" % added)
-    print("public sub -> expired stub")
     return 0
 
 

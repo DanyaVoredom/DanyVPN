@@ -5,6 +5,10 @@ import subprocess
 import sys
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, BASE)
+
+import links
+
 SECRETS = os.path.join(BASE, "ru_reality.json")
 UNIT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "danyvpn-ru-reality.service")
 DB = "/etc/x-ui/x-ui.db"
@@ -208,9 +212,20 @@ def build_config():
     return json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
 
 
+def missing_ru_snis():
+    with open(SECRETS, encoding="utf-8") as f:
+        sec = json.load(f)
+    names = (sec.get("reality") or {}).get("server_names") or []
+    return [s for s in links.WHITELIST_RU_SNIS if s not in names]
+
+
 def main():
     if not os.path.exists(SECRETS):
         print("missing %s" % SECRETS)
+        return 1
+    missing = missing_ru_snis()
+    if missing:
+        print("ru_reality.json: в reality.server_names нет %s" % ", ".join(missing))
         return 1
     with open(UNIT, encoding="utf-8") as f:
         unit = f.read()
