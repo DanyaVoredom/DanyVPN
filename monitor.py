@@ -286,32 +286,6 @@ def _ru_sub_entries():
         return 0
 
 
-def _mlkem_state(text):
-    reality = [line for line in text.splitlines() if "reality-opts:" in line]
-    flags = text.count("support-x25519mlkem768: true")
-    return len(reality) >= 2 and flags == len(reality)
-
-
-def _ru_clash_mlkem():
-    url = _sub_url()
-    if not url:
-        return False
-    script = (
-        "import urllib.request\n"
-        "url = %r + '?format=clash'\n"
-        "req = urllib.request.Request(url, headers={'User-Agent': 'clash-verge/1.0'})\n"
-        "text = urllib.request.urlopen(req, timeout=15).read().decode()\n"
-        "print(text)\n"
-    ) % url
-    try:
-        r = _ssh(["python3", "-"], input=script, timeout=30)
-    except Exception:
-        return False
-    if r.returncode != 0:
-        return False
-    return _mlkem_state(r.stdout)
-
-
 def _ru_site_check():
     try:
         r = _ssh(["curl", "-s", "-w", "%{http_code}", "-o", "/dev/null",
@@ -372,7 +346,7 @@ def _exit_picks(all_links):
             sni = q["sni"]
             key = "exit:wl_de:%s" % sni
             if key not in seen:
-                picks.append((key, "%s %s" % (links.WHITELIST_LABEL, sni),
+                picks.append((key, "%s - %s" % (links.WHITELIST_LABEL, sni),
                               link, IP_DE, "de")); seen.add(key)
         elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 2102
               and (q.get("security") or "").lower() == "reality"
@@ -380,7 +354,7 @@ def _exit_picks(all_links):
             sni = q["sni"]
             key = "exit:wl_ru:%s" % sni
             if key not in seen:
-                picks.append((key, "%s %s" % (links.WHITELIST_LABEL, sni),
+                picks.append((key, "%s - %s" % (links.WHITELIST_LABEL, sni),
                               link, IP_RU, "ru")); seen.add(key)
         elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 443
               and (q.get("type") or "").lower() == "ws" and "ru_vless" not in seen):
@@ -758,8 +732,7 @@ def gather():
         problems.append(cert_text)
 
     slow = _map(lambda fn: fn(), [_exit_checks, _ru_sub_entries,
-                                  _expected_sub_entries, _ru_site_check,
-                                  _ru_clash_mlkem], workers=5)
+                                  _expected_sub_entries, _ru_site_check], workers=5)
     exit_state, exit_problems = slow[0]
     state.update(exit_state)
     problems.extend(exit_problems)
@@ -775,11 +748,6 @@ def gather():
     state["http:сайт cloudpub"] = site_ok
     if not site_ok:
         problems.append("проверка: сайт cloudpub")
-
-    mlkem_ok = slow[4]
-    state["sub:mlkem"] = mlkem_ok
-    if not mlkem_ok:
-        problems.append("подписка: нет mlkem-флага на Reality-профилях")
 
     du = shutil.disk_usage("/")
     free_gb = du.free / 1024 ** 3
@@ -899,7 +867,7 @@ def label_of(key):
         return "сертификат TLS"
     if kind == "exit":
         if name.startswith("wl_de:") or name.startswith("wl_ru:"):
-            return "выход Белые списки " + name.split(":", 1)[1]
+            return "выход Обход белых списков (глушилок) - " + name.split(":", 1)[1]
         return "выход " + name
     if kind == "net":
         return "интерфейс " + name

@@ -11,7 +11,7 @@ SINGBOX = "/etc/sing-box/config.json"
 ENC_FILE = os.path.join(BASE_DIR, "vlessenc.json")
 SERVER_HOST = os.getenv("VPN_HOST", "37.114.46.113")
 TLS_NAME = os.getenv("VPN_TLS_NAME", "game.37.114.46.113.sslip.io")
-WHITELIST_LABEL = "Белые списки"
+WHITELIST_LABEL = "Обход белых списков (глушилок)"
 WHITELIST_DE_SNIS = [s.strip() for s in os.getenv(
     "VPN_WHITELIST_DE_SNIS", "kremlin.ru,government.ru,mos.ru,mil.ru").split(",") if s.strip()]
 WHITELIST_RU_SNIS = [s.strip() for s in os.getenv(
@@ -602,14 +602,14 @@ def _whitelist_links(inbounds, ru, de_links, ru_reality):
         for sni in WHITELIST_DE_SNIS:
             if sni in names:
                 out.append(_retag(_replace_qs(base, "sni", sni),
-                                  "%s %s" % (WHITELIST_LABEL, sni)))
+                                  "%s - %s" % (WHITELIST_LABEL, sni)))
     sec = (ru or {}).get("reality") or {}
     ru_names = sec.get("server_names") or []
     if ru_reality:
         for sni in WHITELIST_RU_SNIS:
             if sni in ru_names:
                 out.append(_retag(_replace_qs(ru_reality[0], "sni", sni),
-                                  "%s %s" % (WHITELIST_LABEL, sni)))
+                                  "%s - %s" % (WHITELIST_LABEL, sni)))
     return out
 
 EXPIRED_PARTS = [

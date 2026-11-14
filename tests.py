@@ -160,26 +160,6 @@ class MonitorTest(unittest.TestCase):
         self.assertTrue(self.monitor._udp_ok(2097, "UNCONN 0 0 0.0.0.0:2097 0.0.0.0:*"))
         self.assertFalse(self.monitor._udp_ok(2097, "UNCONN 0 0 0.0.0.0:2096 0.0.0.0:*"))
 
-    def test_mlkem_state(self):
-        good = (
-            'proxies:\n'
-            '  - name: "\U0001F1E9\U0001F1EA Reality"\n'
-            '    reality-opts:\n'
-            '      support-x25519mlkem768: true\n'
-            '  - name: "\U0001F1F7\U0001F1FA Reality"\n'
-            '    reality-opts:\n'
-            '      support-x25519mlkem768: true\n'
-            '  - name: "белые списки kremlin.ru"\n'
-            '    reality-opts:\n'
-            '      support-x25519mlkem768: true\n'
-            '  - name: "\U0001F1E9\U0001F1EA VLESS"\n'
-        )
-        self.assertTrue(self.monitor._mlkem_state(good))
-        self.assertFalse(self.monitor._mlkem_state(good.replace(
-            '      support-x25519mlkem768: true\n  - name: "\U0001F1F7\U0001F1FA Reality"',
-            '      support-x25519mlkem768: false\n  - name: "\U0001F1F7\U0001F1FA Reality"')))
-        self.assertFalse(self.monitor._mlkem_state("  - name: VLESS\n"))
-
     def test_singbox_outbound(self):
         hy2 = "hysteria2://pw@1.2.3.4:2097/?sni=a.b&obfs=salamander&obfs-password=q#H"
         out = self.monitor._singbox_outbound(hy2)
@@ -257,10 +237,10 @@ class MonitorTest(unittest.TestCase):
         labels = {p[0]: p[1] for p in picks}
         for sni in links.WHITELIST_DE_SNIS:
             self.assertEqual(labels["exit:wl_de:%s" % sni],
-                             "%s %s" % (links.WHITELIST_LABEL, sni))
+                             "%s - %s" % (links.WHITELIST_LABEL, sni))
         for sni in links.WHITELIST_RU_SNIS:
             self.assertEqual(labels["exit:wl_ru:%s" % sni],
-                             "%s %s" % (links.WHITELIST_LABEL, sni))
+                             "%s - %s" % (links.WHITELIST_LABEL, sni))
 
     def test_state_migration(self):
         import json
@@ -430,7 +410,6 @@ class LinksTest(unittest.TestCase):
         import json
         import urllib.parse
         from unittest.mock import patch
-        import clash
         import happ
         ru_host = "185.105.117.230"
         de = "\U0001F1E9\U0001F1EA "
@@ -502,10 +481,10 @@ class LinksTest(unittest.TestCase):
             (ru + "TUIC", "tuic", ru_host, 2112),
         ]
         expected.extend(
-            ("%s %s" % (self.links.WHITELIST_LABEL, sni), "vless", ru_host, 4447)
+            ("%s - %s" % (self.links.WHITELIST_LABEL, sni), "vless", ru_host, 4447)
             for sni in self.links.WHITELIST_DE_SNIS)
         expected.extend(
-            ("%s %s" % (self.links.WHITELIST_LABEL, sni), "vless", ru_host, 2102)
+            ("%s - %s" % (self.links.WHITELIST_LABEL, sni), "vless", ru_host, 2102)
             for sni in self.links.WHITELIST_RU_SNIS)
         actual = []
         for link in out:
@@ -518,43 +497,16 @@ class LinksTest(unittest.TestCase):
                 url = urllib.parse.urlsplit(link)
                 actual.append((urllib.parse.unquote(url.fragment), url.scheme, url.hostname, url.port))
         self.assertEqual(actual, expected)
-        self.assertEqual(
-            [(p["name"], p["type"], p["server"], p["port"]) for p in clash.proxies(out)],
-            expected,
-        )
-        clash_text = clash.subscription(out)
-        self.assertIn('name: "\u0410\u0432\u0442\u043e"', clash_text)
-        self.assertIn('name: "\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f"', clash_text)
-        self.assertIn('name: "\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"', clash_text)
-        self.assertIn('name: "\u0410\u0432\u0442\u043e \u043e\u0431\u0445\u043e\u0434 \u0431\u0435\u043b\u044b\u0445 \u0441\u043f\u0438\u0441\u043a\u043e\u0432"', clash_text)
-        self.assertEqual(clash_text.count('type: "url-test"'), 4)
-        self.assertIn("MATCH,\u0410\u0432\u0442\u043e", clash_text)
         docs = json.loads(happ.subscription(out))
         profile_names = [name for name, proto, _, _ in expected if proto != "tuic"]
         self.assertEqual(
             [doc["remarks"] for doc in docs],
-            ["\u0410\u0432\u0442\u043e", "\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f",
-             "\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f",
-             "\u0410\u0432\u0442\u043e \u043e\u0431\u0445\u043e\u0434 \u0431\u0435\u043b\u044b\u0445 \u0441\u043f\u0438\u0441\u043a\u043e\u0432"] + profile_names,
+            ["\u0410\u0432\u0442\u043e", "\u0410\u0432\u0442\u043e - \u0420\u043e\u0441\u0441\u0438\u044f",
+             "\u0410\u0432\u0442\u043e - \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f",
+             "\u0410\u0432\u0442\u043e - \u043e\u0431\u0445\u043e\u0434 \u0431\u0435\u043b\u044b\u0445 \u0441\u043f\u0438\u0441\u043a\u043e\u0432 "
+             "(\u0433\u043b\u0443\u0448\u0438\u043b\u043e\u043a)"] + profile_names,
         )
         self.assertEqual(docs[0]["routing"]["balancers"][0]["strategy"]["type"], "leastPing")
-        clash_groups = {g["name"]: g["proxies"]
-                        for g in clash._country_groups(clash.proxies(out))}
-        wl_group = clash_groups["\u0410\u0432\u0442\u043e \u043e\u0431\u0445\u043e\u0434 \u0431\u0435\u043b\u044b\u0445 \u0441\u043f\u0438\u0441\u043a\u043e\u0432"]
-        for sni in self.links.WHITELIST_DE_SNIS:
-            name = "%s %s" % (self.links.WHITELIST_LABEL, sni)
-            self.assertIn(name, clash_groups["\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"])
-            self.assertNotIn(name, clash_groups["\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f"])
-            self.assertIn(name, clash_groups["\u0410\u0432\u0442\u043e"])
-            self.assertIn(name, wl_group)
-        for sni in self.links.WHITELIST_RU_SNIS:
-            name = "%s %s" % (self.links.WHITELIST_LABEL, sni)
-            self.assertIn(name, clash_groups["\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f"])
-            self.assertNotIn(name, clash_groups["\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"])
-            self.assertIn(name, clash_groups["\u0410\u0432\u0442\u043e"])
-            self.assertIn(name, wl_group)
-        self.assertEqual(len(wl_group),
-                         len(self.links.WHITELIST_DE_SNIS) + len(self.links.WHITELIST_RU_SNIS))
 
         def reality_snis(doc):
             snis = []
@@ -564,8 +516,8 @@ class LinksTest(unittest.TestCase):
                     snis.append(rs["serverName"])
             return snis
 
-        auto_de = [d for d in docs if d["remarks"] == "\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"][0]
-        auto_ru = [d for d in docs if d["remarks"] == "\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f"][0]
+        auto_de = [d for d in docs if d["remarks"] == "\u0410\u0432\u0442\u043e - \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"][0]
+        auto_ru = [d for d in docs if d["remarks"] == "\u0410\u0432\u0442\u043e - \u0420\u043e\u0441\u0441\u0438\u044f"][0]
         for sni in self.links.WHITELIST_DE_SNIS:
             self.assertIn(sni, reality_snis(auto_de))
             self.assertNotIn(sni, reality_snis(auto_ru))
@@ -573,7 +525,8 @@ class LinksTest(unittest.TestCase):
             self.assertIn(sni, reality_snis(auto_ru))
             self.assertNotIn(sni, reality_snis(auto_de))
         auto_wl = [d for d in docs
-                   if d["remarks"] == "\u0410\u0432\u0442\u043e \u043e\u0431\u0445\u043e\u0434 \u0431\u0435\u043b\u044b\u0445 \u0441\u043f\u0438\u0441\u043a\u043e\u0432"][0]
+                   if d["remarks"] == ("\u0410\u0432\u0442\u043e - \u043e\u0431\u0445\u043e\u0434 \u0431\u0435\u043b\u044b\u0445 "
+                                       "\u0441\u043f\u0438\u0441\u043a\u043e\u0432 (\u0433\u043b\u0443\u0448\u0438\u043b\u043e\u043a)")][0]
         self.assertEqual(sorted(reality_snis(auto_wl)),
                          sorted(self.links.WHITELIST_DE_SNIS + self.links.WHITELIST_RU_SNIS))
         self.assertEqual(len(auto_wl["outbounds"]) - 2,
@@ -878,61 +831,6 @@ class WebTest(unittest.TestCase):
         finally:
             web.XUI_DB, web.HITS_DB = old_xui, old_hits
             shutil.rmtree(tmp, ignore_errors=True)
-
-
-class ClashTest(unittest.TestCase):
-    def test_auto_groups(self):
-        import clash
-        white = ("vless://u@5.5.5.5:443?encryption=none&security=tls&type=ws"
-                 "&path=%2Fru&host=a.b&sni=a.b#\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438")
-        game = ("vless://u@6.6.6.6:443?encryption=none&security=tls&type=ws"
-                "&path=%2Fg2&host=a.b&sni=a.b#\u0418\u0433\u0440\u043e\u0432\u043e\u0439")
-        hy2 = "hysteria2://p@5.6.7.8:443/?sni=a.b&obfs=salamander&obfs-password=q#Hy"
-        text = clash.subscription([white, game, hy2])
-        self.assertIn("url-test", text)
-        self.assertIn('"\u0410\u0432\u0442\u043e"', text)
-        self.assertNotIn("\u0410\u0432\u0442\u043e \u0431\u0435\u043b\u044b\u0435", text)
-        self.assertNotIn("\u0410\u0432\u0442\u043e \u0447\u0435\u0440\u043d\u044b\u0435", text)
-        self.assertNotIn("\u0410\u0432\u0442\u043e \u0438\u0433\u0440\u043e\u0432\u044b\u0435", text)
-        self.assertIn("MATCH,\u0410\u0432\u0442\u043e", text)
-
-    def test_tuic(self):
-        import clash
-        link = "tuic://u:p@1.2.3.4:2112?sni=a.b&alpn=h3&congestion_control=bbr#T"
-        proxy = clash.proxies([link])[0]
-        self.assertEqual(proxy["type"], "tuic")
-        self.assertEqual(proxy["uuid"], "u")
-        self.assertEqual(proxy["password"], "p")
-        self.assertEqual(proxy["alpn"], ["h3"])
-        self.assertEqual(proxy["port"], 2112)
-
-    def test_xhttp(self):
-        import clash
-        link = ("vless://u@1.2.3.4:443?encryption=none&security=tls&type=xhttp"
-                "&path=%2Fxh&host=a.b&sni=a.b&alpn=h2&mode=packet-up#X")
-        proxy = clash.proxies([link])[0]
-        self.assertEqual(proxy["network"], "xhttp")
-        self.assertEqual(proxy["xhttp-opts"]["path"], "/xh")
-        self.assertEqual(proxy["xhttp-opts"]["mode"], "packet-up")
-        self.assertEqual(proxy["alpn"], ["h2"])
-
-    def test_encryption(self):
-        import clash
-        link = ("vless://u@1.2.3.4:443?encryption=mlkem-test&security=tls"
-                "&type=ws&path=%2Fx&host=a.b&sni=a.b#X")
-        proxy = clash.proxies([link])[0]
-        self.assertEqual(proxy["encryption"], "mlkem-test")
-
-    def test_reality_mlkem(self):
-        import clash
-        link = ("vless://u@1.2.3.4:443?encryption=none&security=reality&type=tcp"
-                "&sni=a.b&pbk=k&sid=s&fp=chrome#R")
-        proxy = clash.proxies([link])[0]
-        self.assertTrue(proxy["reality-opts"]["support-x25519mlkem768"])
-
-    def test_skip_unsupported(self):
-        import clash
-        self.assertEqual(clash.subscription(["vless://u@1.2.3.4:443?type=grpc"]), "")
 
 
 class HappTest(unittest.TestCase):

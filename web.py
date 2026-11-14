@@ -6,7 +6,6 @@ import sqlite3
 from flask import Flask, Response, abort, request, send_file, send_from_directory
 
 import access
-import clash
 import happ
 import links
 
@@ -104,13 +103,6 @@ def _b64(text, sub_id=None, con=None):
                   sub_id=sub_id, con=con)
 
 
-def _wants_clash():
-    if request.args.get("format") == "clash":
-        return True
-    ua = (request.headers.get("User-Agent") or "").lower()
-    return any(name in ua for name in ("clash", "mihomo", "stash", "flclash"))
-
-
 def _wants_happ():
     if request.args.get("format") == "json":
         return True
@@ -126,13 +118,6 @@ def _own(con, row, sub_id):
         flow=row["flow"] or "",
         allow=links.ports_for_sub_id(con, sub_id),
     )
-
-
-def _clash_response(con, row, sub_id):
-    text = clash.subscription(_own(con, row, sub_id))
-    if not text:
-        abort(404)
-    return _plain(text, sub_id=sub_id, mimetype="text/yaml", con=con)
 
 
 def _happ_response(con, row, sub_id):
@@ -160,10 +145,6 @@ def personal(sub_id):
         row = _client_by_sub_id(con, sub_id)
         if not row:
             abort(404)
-        if _wants_clash():
-            resp = _clash_response(con, row, sub_id)
-            _record_hit(sub_id)
-            return resp
         if _wants_happ():
             resp = _happ_response(con, row, sub_id)
             _record_hit(sub_id)
@@ -175,21 +156,6 @@ def personal(sub_id):
                 flow=row["flow"] or "", allow=links.ports_for_sub_id(con, sub_id)))
         _record_hit(sub_id)
         return _b64("\n".join(body) + "\n", sub_id=sub_id, con=con)
-    finally:
-        con.close()
-
-
-@app.route("/s/<sub_id>/clash")
-@app.route("/s/<sub_id>/mihomo")
-def clash_sub(sub_id):
-    con = _conn()
-    try:
-        row = _client_by_sub_id(con, sub_id)
-        if not row:
-            abort(404)
-        resp = _clash_response(con, row, sub_id)
-        _record_hit(sub_id)
-        return resp
     finally:
         con.close()
 

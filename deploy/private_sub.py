@@ -3,7 +3,6 @@ import base64
 import json
 import os
 
-import clash
 import happ
 import links
 
@@ -31,8 +30,6 @@ def write_client(out, email, items):
     body = "\n".join(items) + "\n"
     with open(os.path.join(folder, "sub.txt"), "w", encoding="utf-8") as f:
         f.write(base64.b64encode(body.encode("utf-8")).decode("ascii"))
-    with open(os.path.join(folder, "clash.yaml"), "w", encoding="utf-8") as f:
-        f.write(clash.subscription(items))
     with open(os.path.join(folder, "happ.json"), "w", encoding="utf-8") as f:
         f.write(happ.subscription(items))
 
