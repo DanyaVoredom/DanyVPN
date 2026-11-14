@@ -899,7 +899,7 @@ def label_of(key):
         return "сертификат TLS"
     if kind == "exit":
         if name.startswith("wl_de:") or name.startswith("wl_ru:"):
-            return "выход белые списки " + name.split(":", 1)[1]
+            return "выход Белые списки " + name.split(":", 1)[1]
         return "выход " + name
     if kind == "net":
         return "интерфейс " + name

@@ -526,28 +526,35 @@ class LinksTest(unittest.TestCase):
         self.assertIn('name: "\u0410\u0432\u0442\u043e"', clash_text)
         self.assertIn('name: "\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f"', clash_text)
         self.assertIn('name: "\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"', clash_text)
-        self.assertEqual(clash_text.count('type: "url-test"'), 3)
+        self.assertIn('name: "\u0410\u0432\u0442\u043e \u043e\u0431\u0445\u043e\u0434 \u0431\u0435\u043b\u044b\u0445 \u0441\u043f\u0438\u0441\u043a\u043e\u0432"', clash_text)
+        self.assertEqual(clash_text.count('type: "url-test"'), 4)
         self.assertIn("MATCH,\u0410\u0432\u0442\u043e", clash_text)
         docs = json.loads(happ.subscription(out))
         profile_names = [name for name, proto, _, _ in expected if proto != "tuic"]
         self.assertEqual(
             [doc["remarks"] for doc in docs],
             ["\u0410\u0432\u0442\u043e", "\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f",
-             "\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"] + profile_names,
+             "\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f",
+             "\u0410\u0432\u0442\u043e \u043e\u0431\u0445\u043e\u0434 \u0431\u0435\u043b\u044b\u0445 \u0441\u043f\u0438\u0441\u043a\u043e\u0432"] + profile_names,
         )
         self.assertEqual(docs[0]["routing"]["balancers"][0]["strategy"]["type"], "leastPing")
         clash_groups = {g["name"]: g["proxies"]
                         for g in clash._country_groups(clash.proxies(out))}
+        wl_group = clash_groups["\u0410\u0432\u0442\u043e \u043e\u0431\u0445\u043e\u0434 \u0431\u0435\u043b\u044b\u0445 \u0441\u043f\u0438\u0441\u043a\u043e\u0432"]
         for sni in self.links.WHITELIST_DE_SNIS:
             name = "%s %s" % (self.links.WHITELIST_LABEL, sni)
             self.assertIn(name, clash_groups["\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"])
             self.assertNotIn(name, clash_groups["\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f"])
             self.assertIn(name, clash_groups["\u0410\u0432\u0442\u043e"])
+            self.assertIn(name, wl_group)
         for sni in self.links.WHITELIST_RU_SNIS:
             name = "%s %s" % (self.links.WHITELIST_LABEL, sni)
             self.assertIn(name, clash_groups["\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f"])
             self.assertNotIn(name, clash_groups["\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"])
             self.assertIn(name, clash_groups["\u0410\u0432\u0442\u043e"])
+            self.assertIn(name, wl_group)
+        self.assertEqual(len(wl_group),
+                         len(self.links.WHITELIST_DE_SNIS) + len(self.links.WHITELIST_RU_SNIS))
 
         def reality_snis(doc):
             snis = []
@@ -565,6 +572,12 @@ class LinksTest(unittest.TestCase):
         for sni in self.links.WHITELIST_RU_SNIS:
             self.assertIn(sni, reality_snis(auto_ru))
             self.assertNotIn(sni, reality_snis(auto_de))
+        auto_wl = [d for d in docs
+                   if d["remarks"] == "\u0410\u0432\u0442\u043e \u043e\u0431\u0445\u043e\u0434 \u0431\u0435\u043b\u044b\u0445 \u0441\u043f\u0438\u0441\u043a\u043e\u0432"][0]
+        self.assertEqual(sorted(reality_snis(auto_wl)),
+                         sorted(self.links.WHITELIST_DE_SNIS + self.links.WHITELIST_RU_SNIS))
+        self.assertEqual(len(auto_wl["outbounds"]) - 2,
+                         len(self.links.WHITELIST_DE_SNIS) + len(self.links.WHITELIST_RU_SNIS))
         reality_link = [link for link in out if "@%s:4447?" % ru_host in link][0]
         self.assertIn("security=reality", reality_link)
         self.assertIn("sni=%s" % self.links.TLS_NAME, reality_link)

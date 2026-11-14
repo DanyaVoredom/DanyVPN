@@ -11,7 +11,7 @@ SINGBOX = "/etc/sing-box/config.json"
 ENC_FILE = os.path.join(BASE_DIR, "vlessenc.json")
 SERVER_HOST = os.getenv("VPN_HOST", "37.114.46.113")
 TLS_NAME = os.getenv("VPN_TLS_NAME", "game.37.114.46.113.sslip.io")
-WHITELIST_LABEL = "белые списки"
+WHITELIST_LABEL = "Белые списки"
 WHITELIST_DE_SNIS = [s.strip() for s in os.getenv(
     "VPN_WHITELIST_DE_SNIS", "kremlin.ru,government.ru,mos.ru,mil.ru").split(",") if s.strip()]
 WHITELIST_RU_SNIS = [s.strip() for s in os.getenv(

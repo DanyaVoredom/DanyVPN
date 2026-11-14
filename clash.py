@@ -7,6 +7,7 @@ from links import WHITELIST_LABEL
 AUTO_NAME = "\u0410\u0432\u0442\u043e"
 AUTO_RU = "\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f"
 AUTO_DE = "\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"
+WL_AUTO = "\u0410\u0432\u0442\u043e \u043e\u0431\u0445\u043e\u0434 \u0431\u0435\u043b\u044b\u0445 \u0441\u043f\u0438\u0441\u043a\u043e\u0432"
 TEST_URL = "https://www.gstatic.com/generate_204"
 RU_FLAG = "\U0001F1F7\U0001F1FA"
 DE_FLAG = "\U0001F1E9\U0001F1EA"
@@ -266,6 +267,8 @@ def _auto_group(name, names):
 
 def _country_groups(items):
     names = [item["name"] for item in items]
+    wl_names = [item["name"] for item in items
+                if item["name"].startswith(WHITELIST_LABEL)]
     ru_names = [item["name"] for item in items
                 if item["name"].startswith(RU_FLAG)
                 or (item["name"].startswith(WHITELIST_LABEL)
@@ -279,6 +282,8 @@ def _country_groups(items):
         groups.append(_auto_group(AUTO_RU, ru_names))
     if de_names:
         groups.append(_auto_group(AUTO_DE, de_names))
+    if wl_names:
+        groups.append(_auto_group(WL_AUTO, wl_names))
     return groups
 
 

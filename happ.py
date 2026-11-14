@@ -7,6 +7,7 @@ from links import WHITELIST_LABEL
 AUTO_NAME = "\u0410\u0432\u0442\u043e"
 AUTO_RU = "\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f"
 AUTO_DE = "\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"
+WL_AUTO = "\u0410\u0432\u0442\u043e \u043e\u0431\u0445\u043e\u0434 \u0431\u0435\u043b\u044b\u0445 \u0441\u043f\u0438\u0441\u043a\u043e\u0432"
 TEST_URL = "https://www.gstatic.com/generate_204"
 RU_FLAG = "\U0001F1F7\U0001F1FA"
 DE_FLAG = "\U0001F1E9\U0001F1EA"
@@ -349,4 +350,8 @@ def subscription(links):
         autos.append(_auto(ru_proxies, name=AUTO_RU))
     if de_proxies:
         autos.append(_auto(de_proxies, name=AUTO_DE))
+    wl_proxies = [proxy for remark, proxy in items
+                  if remark.startswith(WHITELIST_LABEL)]
+    if wl_proxies:
+        autos.append(_auto(wl_proxies, name=WL_AUTO))
     return json.dumps(autos + configs, indent=2, ensure_ascii=False) + "\n"
