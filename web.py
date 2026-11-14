@@ -246,18 +246,15 @@ def reality_only(sub_id):
         row = _client_by_sub_id(con, sub_id)
         if not row:
             abort(404)
-        inbounds = links.read_inbounds(con)
+        link = links.reality_link(row['uuid'], links.read_inbounds(con), row['flow'] or '')
+        if not link:
+            abort(404)
+        _record_hit(sub_id)
+        if request.args.get('raw') == '1':
+            return _plain(link + chr(10), sub_id=sub_id, con=con)
+        return _b64(link + chr(10), sub_id=sub_id, con=con)
     finally:
         con.close()
-    if 2094 not in inbounds:
-        abort(404)
-    _record_hit(sub_id)
-    reality_link = links._vless_reality_at(
-        links.ORIGIN_HOST, 2094, row['uuid'], inbounds[2094]['stream'],
-        flow=row['flow'] or links.REALITY_FLOW, label=links.LABELS.get(2094))
-    if request.args.get('raw') == '1':
-        return _plain(reality_link + chr(10), sub_id=sub_id)
-    return _b64(reality_link + chr(10), sub_id=sub_id)
 
 
 if __name__ == "__main__":

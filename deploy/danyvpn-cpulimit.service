@@ -1,0 +1,6 @@
+[Unit]
+Description=DanyVPN deprioritize background CPU hogs
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/danyvpn-cpulimit

@@ -112,7 +112,8 @@ def _vmess(port, uuid, stream, tls_name=None, host=None, out_port=None):
     ws = stream.get("wsSettings") or {}
     payload = {
         "v": "2", "ps": LABELS.get(port, "port %d" % port),
-        "add": _vpn_addr() if tls_name else (host or SERVER_HOST), "port": str(out_port or port),
+        "add": (host or _vpn_addr()) if tls_name else (host or SERVER_HOST),
+        "port": str(out_port or port),
         "id": uuid, "aid": "0",
         "scy": "auto", "net": stream.get("network") or "tcp", "type": "none",
         "host": tls_name or ws.get("host") or "", "path": ws.get("path") or "/",
@@ -123,13 +124,13 @@ def _vmess(port, uuid, stream, tls_name=None, host=None, out_port=None):
 
 
 
-def _trojan_ws_tls443(pwd, stream, tls_name, port=443, label_port=None):
+def _trojan_ws_tls443(pwd, stream, tls_name, port=443, label_port=None, host=None):
     ws = stream.get("wsSettings") or {}
     params = {"type": "ws", "path": ws.get("path") or "/", "host": tls_name,
               "security": "tls", "sni": tls_name}
     q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
     label = urllib.parse.quote(LABELS.get(label_port or 2092, "port %d" % (label_port or 2092)))
-    return "trojan://%s@%s:%d?%s#%s" % (pwd, _vpn_addr(), port, q, label)
+    return "trojan://%s@%s:%d?%s#%s" % (pwd, host or _vpn_addr(), port, q, label)
 
 def _vless_ws(port, uuid, stream, enc, tls_name=None, host=None, out_port=None, mux=False):
     ws = stream.get("wsSettings") or {}
@@ -142,11 +143,11 @@ def _vless_ws(port, uuid, stream, enc, tls_name=None, host=None, out_port=None, 
         params["host"] = tls_name
     q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
     label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
-    addr = _vpn_addr() if tls_name else (host or SERVER_HOST)
+    addr = (host or _vpn_addr()) if tls_name else (host or SERVER_HOST)
     return "vless://%s@%s:%d?%s#%s" % (uuid, addr, out_port or port, q, label)
 
 
-def _vless_xhttp(port, uuid, stream, tls_name, out_port=443):
+def _vless_xhttp(port, uuid, stream, tls_name, out_port=443, host=None):
     xs = stream.get("xhttpSettings") or {}
     params = {
         "encryption": "none", "security": "tls", "type": "xhttp",
@@ -155,7 +156,7 @@ def _vless_xhttp(port, uuid, stream, tls_name, out_port=443):
     }
     q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
     label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
-    return "vless://%s@%s:%d?%s#%s" % (uuid, _vpn_addr(), out_port, q, label)
+    return "vless://%s@%s:%d?%s#%s" % (uuid, host or _vpn_addr(), out_port, q, label)
 
 
 def _vless_reality_at(host, port, uuid, stream, flow="", label=None):
@@ -374,7 +375,7 @@ def own_links(inbounds, enc, uuid, flow="", allow=None):
     return out
 
 
-def _hysteria2(port, cfg=_MISSING):
+def _hysteria2(port, cfg=_MISSING, host=None):
     if cfg is _MISSING:
         cfg = _load_singbox()
     if not cfg:
@@ -397,12 +398,12 @@ def _hysteria2(port, cfg=_MISSING):
             params["sni"] = tls["server_name"]
         q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
         label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
-        return "hysteria2://%s@%s:%d/?%s#%s" % (pwd, ORIGIN_HOST, port, q, label)
+        return "hysteria2://%s@%s:%d/?%s#%s" % (pwd, host or ORIGIN_HOST, port, q, label)
     return None
 
 
 
-def _tuic(port, cfg=_MISSING):
+def _tuic(port, cfg=_MISSING, host=None):
     if cfg is _MISSING:
         cfg = _load_singbox()
     if not cfg:
@@ -420,31 +421,31 @@ def _tuic(port, cfg=_MISSING):
                   "sni": tls.get("server_name") or ""}
         q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
         label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
-        return "tuic://%s:%s@%s:%d?%s#%s" % (u.get("uuid"), u.get("password"), ORIGIN_HOST, port, q, label)
+        return "tuic://%s:%s@%s:%d?%s#%s" % (u.get("uuid"), u.get("password"), host or ORIGIN_HOST, port, q, label)
     return None
 
-def build_links(inbounds, enc, uuid, flow="", allow=None, singbox=_MISSING):
+def build_links(inbounds, enc, uuid, flow="", allow=None, singbox=_MISSING, via_host=None):
     if singbox is _MISSING:
         singbox = _load_singbox()
     links = {}
     if 2053 in inbounds and uuid and (allow is None or 2053 in allow):
-        links[2053] = _vmess(2053, uuid, inbounds[2053]["stream"], tls_name=TLS_NAME, out_port=443)
+        links[2053] = _vmess(2053, uuid, inbounds[2053]["stream"], tls_name=TLS_NAME, out_port=443, host=via_host)
     if 2088 in inbounds and uuid and enc.get("2088") and (allow is None or 2088 in allow):
-        links[2088] = _vless_ws(2088, uuid, inbounds[2088]["stream"], enc["2088"]["enc"], tls_name=TLS_NAME, out_port=443)
+        links[2088] = _vless_ws(2088, uuid, inbounds[2088]["stream"], enc["2088"]["enc"], tls_name=TLS_NAME, out_port=443, host=via_host)
     if 2092 in inbounds and uuid and (allow is None or 2092 in allow):
-        links[2092] = _trojan_ws_tls443(uuid, inbounds[2092]["stream"], TLS_NAME)
+        links[2092] = _trojan_ws_tls443(uuid, inbounds[2092]["stream"], TLS_NAME, host=via_host)
     if 2094 in inbounds and uuid and (allow is None or 2094 in allow):
         links[2094] = _vless_reality_at(
-            ORIGIN_HOST, 2094, uuid, inbounds[2094]["stream"], flow=flow or REALITY_FLOW,
+            via_host or ORIGIN_HOST, 2094, uuid, inbounds[2094]["stream"], flow=flow or REALITY_FLOW,
             label=LABELS.get(2094))
     if 2106 in inbounds and uuid and (allow is None or 2106 in allow):
         links[2106] = _vless_xhttp(2106, uuid, inbounds[2106]["stream"], TLS_NAME,
-                                   out_port=443)
+                                   out_port=443, host=via_host)
     if links:
-        h = _hysteria2(2097, singbox)
+        h = _hysteria2(2097, singbox, host=via_host)
         if h:
             links[2097] = h
-        t = _tuic(2096, singbox)
+        t = _tuic(2096, singbox, host=via_host)
         if t:
             links[2096] = t
     for p in DROP_PORTS:
@@ -454,6 +455,16 @@ def build_links(inbounds, enc, uuid, flow="", allow=None, singbox=_MISSING):
 
 def order(items):
     return [items[p] for p in MAIN_ORDER if p in items]
+
+
+def reality_link(uuid, inbounds, flow=""):
+    info = inbounds.get(2094)
+    if not info or not uuid:
+        return None
+    return _vless_reality_at(
+        ORIGIN_HOST, 2094, uuid, info["stream"],
+        flow=flow or REALITY_FLOW, label=LABELS.get(2094))
+
 
 def ports_for_sub_id(con, sub_id):
     ports = set()
@@ -520,15 +531,8 @@ def de_via_ru_links(inbounds, enc, uuid, flow="", allow=None):
             reality_sni = names[0]
     except Exception:
         reality_sni = ""
-    saved_vpn_addr = _vpn_addr
-    saved_origin = ORIGIN_HOST
-    try:
-        globals()["_vpn_addr"] = lambda: RU_HOST
-        globals()["ORIGIN_HOST"] = RU_HOST
-        built = build_links(inbounds, enc, uuid, flow=flow, allow=allow, singbox=singbox)
-    finally:
-        globals()["_vpn_addr"] = saved_vpn_addr
-        globals()["ORIGIN_HOST"] = saved_origin
+    built = build_links(inbounds, enc, uuid, flow=flow, allow=allow, singbox=singbox,
+                        via_host=RU_HOST)
 
     out = {}
     for port, link in built.items():

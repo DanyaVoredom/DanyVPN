@@ -160,6 +160,40 @@ class MonitorTest(unittest.TestCase):
         self.assertTrue(self.monitor._udp_ok(2097, "UNCONN 0 0 0.0.0.0:2097 0.0.0.0:*"))
         self.assertFalse(self.monitor._udp_ok(2097, "UNCONN 0 0 0.0.0.0:2096 0.0.0.0:*"))
 
+    def test_mlkem_state(self):
+        good = (
+            'proxies:\n'
+            '  - name: "\U0001F1E9\U0001F1EA Reality"\n'
+            '    reality-opts:\n'
+            '      support-x25519mlkem768: true\n'
+            '  - name: "\U0001F1F7\U0001F1FA Reality"\n'
+            '    reality-opts:\n'
+            '      support-x25519mlkem768: true\n'
+            '  - name: "\U0001F1E9\U0001F1EA VLESS"\n'
+        )
+        self.assertTrue(self.monitor._mlkem_state(good))
+        self.assertFalse(self.monitor._mlkem_state(good.replace(
+            '      support-x25519mlkem768: true\n  - name: "\U0001F1F7\U0001F1FA Reality"',
+            '      support-x25519mlkem768: false\n  - name: "\U0001F1F7\U0001F1FA Reality"')))
+        self.assertFalse(self.monitor._mlkem_state("  - name: VLESS\n"))
+
+    def test_singbox_outbound(self):
+        hy2 = "hysteria2://pw@1.2.3.4:2097/?sni=a.b&obfs=salamander&obfs-password=q#H"
+        out = self.monitor._singbox_outbound(hy2)
+        self.assertEqual(out["type"], "hysteria2")
+        self.assertEqual(out["server"], "1.2.3.4")
+        self.assertEqual(out["server_port"], 2097)
+        self.assertEqual(out["password"], "pw")
+        self.assertEqual(out["tls"]["server_name"], "a.b")
+        self.assertEqual(out["obfs"]["password"], "q")
+        tuic = "tuic://u:p@1.2.3.4:2096?sni=a.b&alpn=h3&congestion_control=bbr#T"
+        out = self.monitor._singbox_outbound(tuic)
+        self.assertEqual(out["type"], "tuic")
+        self.assertEqual(out["uuid"], "u")
+        self.assertEqual(out["password"], "p")
+        self.assertEqual(out["tls"]["alpn"], ["h3"])
+        self.assertIsNone(self.monitor._singbox_outbound("vless://u@1.2.3.4:443"))
+
     def test_state_migration(self):
         import json
         import tempfile
@@ -295,7 +329,7 @@ class LinksTest(unittest.TestCase):
             else:
                 text = urllib.parse.unquote(text)
             self.assertIn(proto, text)
-            self.assertNotIn("\u0418\u0433\u0440\u043e\u0432\u043E\u0439", text)
+            self.assertNotIn("\u0418\u0433\u0440\u043e\u0432\u043e\u0439", text)
             self.assertNotIn("(рекомендуется)", text)
 
     def test_ru_tuic_link(self):
@@ -361,8 +395,6 @@ class LinksTest(unittest.TestCase):
         enc = {"2088": {"enc": "x"}}
         flow = "xtls-rprx-vision-udp443"
         with (
-            patch.object(self.links, "_vpn_addr", return_value=ru_host),
-            patch.object(self.links, "ORIGIN_HOST", ru_host),
             patch.object(self.links, "_load_ru", wraps=self.links._load_ru) as load_ru,
             patch.object(self.links, "_load_hy2", wraps=self.links._load_hy2) as load_hy2,
             patch.object(self.links, "_load_singbox", wraps=self.links._load_singbox) as load_singbox,
@@ -507,6 +539,92 @@ class LinksTest(unittest.TestCase):
         self.assertEqual(len(out), 1)
         self.assertIn("flow=xtls-rprx-vision", out[0])
 
+    def test_de_via_ru_keeps_globals(self):
+        origin = self.links.ORIGIN_HOST
+        addr = self.links._vpn_addr
+        inbounds = {
+            2094: {"stream": {"realitySettings": {
+                "serverNames": ["ya.ru"], "shortIds": ["ab"], "publicKey": "pk",
+            }}},
+        }
+        out = self.links.de_via_ru_links(inbounds, {}, "uuid-1")
+        self.assertEqual(self.links.ORIGIN_HOST, origin)
+        self.assertIs(self.links._vpn_addr, addr)
+        self.assertTrue(out[0].startswith("vless://uuid-1@185.105.117.230:4447?"))
+
+    def test_reality_link(self):
+        inbounds = {
+            2094: {"stream": {"realitySettings": {
+                "serverNames": ["ya.ru"], "shortIds": ["ab"], "publicKey": "pk",
+            }}},
+        }
+        link = self.links.reality_link("uuid-1", inbounds)
+        self.assertTrue(link.startswith("vless://uuid-1@37.114.46.113:2094?"))
+        self.assertIn("flow=xtls-rprx-vision", link)
+        self.assertIsNone(self.links.reality_link("uuid-1", {}))
+        self.assertIsNone(self.links.reality_link("", inbounds))
+
+
+class XuiValidateTest(unittest.TestCase):
+    def _db(self, tmp, stream):
+        import json
+        import sqlite3
+        path = os.path.join(tmp, "xui.db")
+        if os.path.exists(path):
+            os.remove(path)
+        con = sqlite3.connect(path)
+        con.executescript(
+            "create table inbounds (id integer, port integer, protocol text, remark text, "
+            "stream_settings text, settings text, enable integer);"
+            "create table clients (id integer, email text, uuid text, flow text, "
+            "enable integer);"
+            "create table client_inbounds (client_id integer, inbound_id integer, "
+            "flow_override text);"
+        )
+        for port in (2053, 2092, 2106):
+            con.execute("insert into inbounds values (?,?, 'x','r','{}','{}',1)",
+                        (port, port))
+        con.execute("insert into inbounds values (2088,2088,'x','r','{}',?,1)",
+                    ('{"decryption":"none"}',))
+        con.execute("insert into inbounds values (5,2094,'vless','r',?,'{}',1)",
+                    (json.dumps(stream),))
+        con.execute("insert into clients values (1,'a','u','xtls-rprx-vision',1)")
+        con.execute("insert into client_inbounds values (1,5,'xtls-rprx-vision')")
+        con.commit()
+        con.close()
+        return path
+
+    def test_validate(self):
+        import shutil
+        import tempfile
+        import links
+        import xui_validate
+        tmp = tempfile.mkdtemp()
+        old_db = xui_validate.XUI_DB
+        try:
+            good = {"realitySettings": {
+                "serverNames": ["ya.ru", links.TLS_NAME], "shortIds": ["ab"],
+                "publicKey": "pk", "minClientVer": "0.0.0"}}
+            xui_validate.XUI_DB = self._db(tmp, good)
+            self.assertEqual(xui_validate.validate(), [])
+
+            no_ver = {"realitySettings": {
+                "serverNames": ["ya.ru", links.TLS_NAME], "shortIds": ["ab"],
+                "publicKey": "pk"}}
+            xui_validate.XUI_DB = self._db(tmp, no_ver)
+            problems = xui_validate.validate()
+            self.assertTrue(any("minClientVer" in p for p in problems))
+
+            bad_sni = {"realitySettings": {
+                "serverNames": ["ya.ru"], "shortIds": ["ab"],
+                "publicKey": "pk", "minClientVer": "0.0.0"}}
+            xui_validate.XUI_DB = self._db(tmp, bad_sni)
+            problems = xui_validate.validate()
+            self.assertTrue(any(links.TLS_NAME in p for p in problems))
+        finally:
+            xui_validate.XUI_DB = old_db
+            shutil.rmtree(tmp, ignore_errors=True)
+
 
 class WebTest(unittest.TestCase):
     def test_reality_requires_sub_id(self):
@@ -515,6 +633,46 @@ class WebTest(unittest.TestCase):
         self.assertNotIn("/reality", routes)
         self.assertNotIn("/sub/reality", routes)
         self.assertIn("/reality/<sub_id>", routes)
+
+    def test_reality_endpoint(self):
+        import json
+        import sqlite3
+        import web
+        tmp = tempfile.mkdtemp()
+        xui = os.path.join(tmp, "xui.db")
+        con = sqlite3.connect(xui)
+        stream = {"realitySettings": {"serverNames": ["ya.ru"], "shortIds": ["ab"],
+                                      "publicKey": "pk"}}
+        con.executescript(
+            "create table clients (id integer, email text, uuid text, flow text, "
+            "sub_id text, total_gb integer, expiry_time integer, tg_id integer, "
+            "enable integer);"
+            "create table inbounds (id integer, port integer, protocol text, "
+            "remark text, stream_settings text, settings text, enable integer);"
+            "create table client_inbounds (client_id integer, inbound_id integer);"
+            "create table client_traffics (email text, up integer, down integer);"
+            "insert into clients values (1,'a','u','','s',0,0,0,1);"
+            "insert into inbounds values (1,2094,'vless','r','%s','{}',1);"
+            % json.dumps(stream)
+        )
+        con.commit()
+        con.close()
+        old_xui, old_hits = web.XUI_DB, web.HITS_DB
+        old_mode = config.PRIVATE_MODE
+        web.XUI_DB = xui
+        web.HITS_DB = os.path.join(tmp, "bot.db")
+        try:
+            config.PRIVATE_MODE = False
+            client = web.app.test_client()
+            response = client.get("/reality/s?raw=1")
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.get_data(as_text=True).startswith("vless://u@"))
+            self.assertIn("security=reality", response.get_data(as_text=True))
+            self.assertEqual(client.get("/reality/missing?raw=1").status_code, 404)
+        finally:
+            config.PRIVATE_MODE = old_mode
+            web.XUI_DB, web.HITS_DB = old_xui, old_hits
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def test_personal_reuses_connection(self):
         import sqlite3

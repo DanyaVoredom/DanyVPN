@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodic DanyVPN CPU deprioritization
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+Unit=danyvpn-cpulimit.service
+
+[Install]
+WantedBy=timers.target

@@ -33,7 +33,7 @@ def _sync_enc(inbounds, enc):
     changed = False
     con = sqlite3.connect(XUI_DB, timeout=30)
     try:
-        for port in (2088, 2091):
+        for port in (2088,):
             info = inbounds.get(port)
             if not info:
                 continue

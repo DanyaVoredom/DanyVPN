@@ -16,7 +16,7 @@ BLOCK = {"tag": "block", "protocol": "blackhole", "settings": {"response": {"typ
 def _label(link):
     if "#" not in link:
         return ""
-    return urllib.parse.unquote(link.split("#", 1)[1]).split("://")[-1]
+    return urllib.parse.unquote(link.split("#", 1)[1])
 
 
 def _query(link):

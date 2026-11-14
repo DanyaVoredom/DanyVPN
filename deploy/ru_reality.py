@@ -251,7 +251,7 @@ def main():
         if r.returncode:
             print("start failed: %s" % r.stderr.strip())
             return 1
-    if (conf_changed or cert_changed) and active:
+    if (conf_changed or cert_changed or unit_changed) and active:
         r = remote("systemctl restart danyvpn-ru-reality")
         if r.returncode:
             print("restart failed: %s" % r.stderr.strip())

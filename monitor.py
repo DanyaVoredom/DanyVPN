@@ -19,7 +19,10 @@ RU_HOST = "root@10.10.10.1"
 RU_KEY = "/root/.ssh/id_suicide"
 RU_KNOWN_HOSTS = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "deploy", "ru_known_hosts")
+SSH_CM = ["-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/danyvpn-mon-%C",
+          "-o", "ControlPersist=300"]
 XRAY = "/usr/local/x-ui/bin/xray-linux-amd64"
+SINGBOX = "/usr/local/bin/sing-box"
 TLS_HOST = "game.37.114.46.113.sslip.io"
 TLS_MIN_DAYS = 14
 IP_DE = "37.114.46.113"
@@ -117,6 +120,14 @@ def _map(func, items, workers=12):
         return list(pool.map(func, items))
 
 
+def _ssh(args, input=None, timeout=30):
+    cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+           "-o", "StrictHostKeyChecking=yes", "-o", "LogLevel=ERROR",
+           "-o", "UserKnownHostsFile=" + RU_KNOWN_HOSTS,
+           "-i", RU_KEY] + SSH_CM + [RU_HOST] + args
+    return subprocess.run(cmd, input=input, capture_output=True, text=True, timeout=timeout)
+
+
 def _service_ok(name):
     _, out = _run(["systemctl", "is-active", name])
     return out == "active"
@@ -154,7 +165,13 @@ def _http_ok(url):
         return False
 
 
+_EXPECTED = {"ts": 0.0, "value": SUB_MIN_ENTRIES}
+
+
 def _expected_sub_entries():
+    now = time.time()
+    if now - _EXPECTED["ts"] < 3600:
+        return _EXPECTED["value"]
     import links
     con = None
     try:
@@ -169,7 +186,10 @@ def _expected_sub_entries():
         count = len(links.own_links(
             links.read_inbounds(con), links.load_enc(), row["uuid"],
             flow=row["flow"] or "", allow=allow))
-        return max(SUB_MIN_ENTRIES, count)
+        value = max(SUB_MIN_ENTRIES, count)
+        _EXPECTED["ts"] = now
+        _EXPECTED["value"] = value
+        return value
     except Exception:
         return SUB_MIN_ENTRIES
     finally:
@@ -204,13 +224,7 @@ def _ru_checks():
     for port in RU_PORTS:
         commands.append("ss -ltnH | grep -q ':%d ' && echo active || echo inactive" % port)
     try:
-        r = subprocess.run(
-            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
-             "-o", "StrictHostKeyChecking=yes", "-o", "LogLevel=ERROR",
-             "-o", "UserKnownHostsFile=" + RU_KNOWN_HOSTS,
-             "-i", RU_KEY, RU_HOST, "; ".join(commands)],
-            capture_output=True, text=True, timeout=25,
-        )
+        r = _ssh(["; ".join(commands)], timeout=25)
     except Exception:
         return {"ru:host": False}, ["RU хост недоступен"]
     lines = [line.strip() for line in r.stdout.splitlines()]
@@ -261,13 +275,7 @@ def _ru_sub_entries():
         "print(len([line for line in text.splitlines() if '://' in line]))\n"
     ) % url
     try:
-        r = subprocess.run(
-            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
-             "-o", "StrictHostKeyChecking=yes", "-o", "LogLevel=ERROR",
-             "-o", "UserKnownHostsFile=" + RU_KNOWN_HOSTS,
-             "-i", RU_KEY, RU_HOST, "python3", "-"],
-            input=script, capture_output=True, text=True, timeout=30,
-        )
+        r = _ssh(["python3", "-"], input=script, timeout=30)
     except Exception:
         return 0
     if r.returncode != 0:
@@ -278,14 +286,37 @@ def _ru_sub_entries():
         return 0
 
 
+def _mlkem_state(text):
+    reality = [line for line in text.splitlines() if "name:" in line and "Reality" in line]
+    flags = text.count("support-x25519mlkem768: true")
+    return len(reality) >= 2 and flags == len(reality)
+
+
+def _ru_clash_mlkem():
+    url = _sub_url()
+    if not url:
+        return False
+    script = (
+        "import urllib.request\n"
+        "url = %r + '?format=clash'\n"
+        "req = urllib.request.Request(url, headers={'User-Agent': 'clash-verge/1.0'})\n"
+        "text = urllib.request.urlopen(req, timeout=15).read().decode()\n"
+        "print(text)\n"
+    ) % url
+    try:
+        r = _ssh(["python3", "-"], input=script, timeout=30)
+    except Exception:
+        return False
+    if r.returncode != 0:
+        return False
+    return _mlkem_state(r.stdout)
+
+
 def _ru_site_check():
     try:
-        rc, out = _run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
-                        "-o", "StrictHostKeyChecking=yes", "-o", "LogLevel=ERROR",
-                        "-o", "UserKnownHostsFile=" + RU_KNOWN_HOSTS,
-                        "-i", RU_KEY, RU_HOST, "curl", "-s", "-w", "%{http_code}", "-o", "/dev/null",
-                        "https://danyvpn.cloudpub.ru/"])
-        return out.strip() == "200"
+        r = _ssh(["curl", "-s", "-w", "%{http_code}", "-o", "/dev/null",
+                  "https://danyvpn.cloudpub.ru/"], timeout=25)
+        return r.stdout.strip() == "200"
     except Exception:
         return False
 
@@ -354,12 +385,25 @@ def _exit_checks():
             elif (link.startswith("trojan://") and vm_host == IP_RU and vm_port == 443
                   and "RU Trojan" in label and "ru_trojan" not in seen):
                 picks.append(("exit:ru_trojan", "RU Trojan", link, IP_RU, "ru")); seen.add("ru_trojan")
+            elif (link.startswith("hysteria2://") and vm_host == IP_RU and vm_port == 2097
+                  and "de_hy2" not in seen):
+                picks.append(("exit:de_hy2", "DE Hysteria2", link, IP_DE, "udp")); seen.add("de_hy2")
+            elif (link.startswith("hysteria2://") and vm_host == IP_RU and vm_port != 2097
+                  and "ru_hy2" not in seen):
+                picks.append(("exit:ru_hy2", "RU Hysteria2", link, IP_RU, "udp")); seen.add("ru_hy2")
+            elif (link.startswith("tuic://") and vm_host == IP_RU and vm_port == 2096
+                  and "de_tuic" not in seen):
+                picks.append(("exit:de_tuic", "DE TUIC", link, IP_DE, "udp")); seen.add("de_tuic")
+            elif (link.startswith("tuic://") and vm_host == IP_RU and vm_port != 2096
+                  and "ru_tuic" not in seen):
+                picks.append(("exit:ru_tuic", "RU TUIC", link, IP_RU, "udp")); seen.add("ru_tuic")
     except Exception as exc:
         return {}, ["выход: %s" % exc]
     state = {}
     problems = []
     de_picks = [p for p in picks if p[4] == "de"]
     ru_picks = [p for p in picks if p[4] == "ru"]
+    udp_picks = [p for p in picks if p[4] == "udp"]
     for index, (key, label, link, expected, _) in enumerate(de_picks):
         ok, ip = _run_exit_check(happ, index, key, label, link, expected)
         state[key] = ok
@@ -368,6 +412,9 @@ def _exit_checks():
     ru_state, ru_problems = _ru_exit_checks([(k, l, ln, e) for k, l, ln, e, _ in ru_picks])
     state.update(ru_state)
     problems.extend(ru_problems)
+    udp_state, udp_problems = _udp_exit_checks([(k, l, ln, e) for k, l, ln, e, _ in udp_picks])
+    state.update(udp_state)
+    problems.extend(udp_problems)
     return state, problems
 
 
@@ -417,6 +464,93 @@ def _run_exit_check(happ, index, key, label, link, expected):
             os.unlink(path)
         except OSError:
             pass
+
+
+def _singbox_outbound(link):
+    u = urllib.parse.urlsplit(link)
+    q = dict(urllib.parse.parse_qsl(u.query))
+    if link.startswith("hysteria2://"):
+        out = {
+            "type": "hysteria2",
+            "server": u.hostname,
+            "server_port": u.port or 443,
+            "password": urllib.parse.unquote(u.username or ""),
+            "tls": {"enabled": True, "server_name": q.get("sni") or u.hostname},
+        }
+        if q.get("obfs"):
+            out["obfs"] = {"type": q["obfs"], "password": q.get("obfs-password") or ""}
+        return out
+    if link.startswith("tuic://"):
+        return {
+            "type": "tuic",
+            "server": u.hostname,
+            "server_port": u.port or 443,
+            "uuid": urllib.parse.unquote(u.username or ""),
+            "password": urllib.parse.unquote(u.password or ""),
+            "congestion_control": q.get("congestion_control") or "bbr",
+            "tls": {
+                "enabled": True,
+                "server_name": q.get("sni") or u.hostname,
+                "alpn": [a for a in (q.get("alpn") or "h3").split(",") if a],
+            },
+        }
+    return None
+
+
+def _udp_exit_checks(picks):
+    state = {}
+    problems = []
+    for index, (key, label, link, expected) in enumerate(picks):
+        outbound = _singbox_outbound(link)
+        if not outbound:
+            state[key] = False
+            problems.append("выход %s: не удалось разобрать" % label)
+            continue
+        port = 39380 + index * 10
+        cfg = {
+            "log": {"level": "error"},
+            "inbounds": [{"type": "socks", "listen": "127.0.0.1", "listen_port": port}],
+            "outbounds": [outbound],
+        }
+        fd, path = tempfile.mkstemp(suffix=".json")
+        os.close(fd)
+        proc = None
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(cfg, f, ensure_ascii=False)
+            proc = subprocess.Popen([SINGBOX, "run", "-c", path],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if not _wait_port(port):
+                state[key] = False
+                problems.append("выход %s: sing-box не запустился" % label)
+                continue
+            r = subprocess.run(
+                ["curl", "-s", "-m", "15", "--socks5-hostname", "127.0.0.1:%d" % port,
+                 "https://api.ipify.org"],
+                capture_output=True, text=True, timeout=20,
+            )
+            ip = r.stdout.strip()
+            state[key] = ip == expected
+            if ip != expected:
+                problems.append("выход %s: %s вместо %s" % (label, ip or "нет ответа", expected))
+        except Exception as exc:
+            state[key] = False
+            problems.append("выход %s: %s" % (label, exc))
+        finally:
+            if proc:
+                try:
+                    proc.terminate()
+                    proc.wait(5)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+    return state, problems
 
 
 def _ru_exit_checks(picks):
@@ -486,13 +620,7 @@ for it in items:
 print(json.dumps(out, ensure_ascii=False))
 '''
     try:
-        r = subprocess.run(
-            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
-             "-o", "StrictHostKeyChecking=yes", "-o", "LogLevel=ERROR",
-             "-o", "UserKnownHostsFile=" + RU_KNOWN_HOSTS,
-             "-i", RU_KEY, RU_HOST, "python3", "-", payload],
-            input=remote, capture_output=True, text=True, timeout=120,
-        )
+        r = _ssh(["python3", "-", payload], input=remote, timeout=120)
         rows = json.loads(r.stdout.strip() or "[]") if r.returncode == 0 else []
     except Exception as exc:
         return {k: False for k, *_ in ru}, ["выход RU: %s" % exc]
@@ -567,26 +695,34 @@ def gather():
         if not ok:
             problems.append("проверка: " + label)
 
-    exit_state, exit_problems = _exit_checks()
-    state.update(exit_state)
-    problems.extend(exit_problems)
-
     cert_ok, cert_text = _cert_check()
     state["cert:tls"] = cert_ok
     if not cert_ok:
         problems.append(cert_text)
 
-    sub_count = _ru_sub_entries()
-    expected = _expected_sub_entries()
+    slow = _map(lambda fn: fn(), [_exit_checks, _ru_sub_entries,
+                                  _expected_sub_entries, _ru_site_check,
+                                  _ru_clash_mlkem], workers=5)
+    exit_state, exit_problems = slow[0]
+    state.update(exit_state)
+    problems.extend(exit_problems)
+
+    sub_count = slow[1]
+    expected = slow[2]
     sub_ok = sub_count >= expected
     state["sub:entries"] = sub_ok
     if not sub_ok:
         problems.append("подписка: записей %d из %d" % (sub_count, expected))
 
-    site_ok = _ru_site_check()
+    site_ok = slow[3]
     state["http:сайт cloudpub"] = site_ok
     if not site_ok:
         problems.append("проверка: сайт cloudpub")
+
+    mlkem_ok = slow[4]
+    state["sub:mlkem"] = mlkem_ok
+    if not mlkem_ok:
+        problems.append("подписка: нет mlkem-флага на Reality-профилях")
 
     du = shutil.disk_usage("/")
     free_gb = du.free / 1024 ** 3
