@@ -194,6 +194,53 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(out["tls"]["alpn"], ["h3"])
         self.assertIsNone(self.monitor._singbox_outbound("vless://u@1.2.3.4:443"))
 
+    def test_exit_picks(self):
+        import base64
+        import json
+
+        def vmess(port):
+            payload = {"v": "2", "ps": "x", "add": self.monitor.IP_RU, "port": str(port),
+                       "id": "u", "aid": "0", "scy": "auto", "net": "ws", "type": "none",
+                       "host": "h", "path": "/p", "tls": "tls", "sni": "s"}
+            return "vmess://" + base64.b64encode(
+                json.dumps(payload).encode("utf-8")).decode("ascii")
+
+        ru = self.monitor.IP_RU
+        de = self.monitor.IP_DE
+        all_links = [
+            "vless://u@%s:4443?type=ws&security=tls" % ru,
+            vmess(4444),
+            "trojan://p@%s:4445?type=ws&security=tls" % ru,
+            "vless://u@%s:4446?type=xhttp&security=tls" % ru,
+            "vless://u@%s:4447?security=reality&type=tcp" % ru,
+            "hysteria2://pw@%s:2097" % ru,
+            "tuic://u:p@%s:2096" % ru,
+            "vless://u@%s:2102?security=reality&type=tcp" % ru,
+            "vless://u@%s:443?type=xhttp&security=tls" % ru,
+            "vless://u@%s:443?type=ws&security=tls" % ru,
+            vmess(443),
+            "trojan://p@%s:443?type=ws&security=tls" % ru,
+            "hysteria2://pw@%s:2111" % ru,
+            "tuic://u:p@%s:2112" % ru,
+        ]
+        picks = self.monitor._exit_picks(all_links)
+        got = {p[0]: (p[3], p[4]) for p in picks}
+        self.assertEqual(len(picks), 14)
+        self.assertEqual(got["exit:de_vless"], (de, "ru"))
+        self.assertEqual(got["exit:de_vmess"], (de, "de"))
+        self.assertEqual(got["exit:de_trojan"], (de, "de"))
+        self.assertEqual(got["exit:de_xhttp"], (de, "de"))
+        self.assertEqual(got["exit:de_reality"], (de, "de"))
+        self.assertEqual(got["exit:de_hy2"], (de, "udp"))
+        self.assertEqual(got["exit:de_tuic"], (de, "udp"))
+        self.assertEqual(got["exit:ru_vless"], (ru, "ru"))
+        self.assertEqual(got["exit:ru_vmess"], (ru, "ru"))
+        self.assertEqual(got["exit:ru_trojan"], (ru, "ru"))
+        self.assertEqual(got["exit:ru_xhttp"], (ru, "ru"))
+        self.assertEqual(got["exit:ru_reality"], (ru, "de"))
+        self.assertEqual(got["exit:ru_hy2"], (ru, "udp"))
+        self.assertEqual(got["exit:ru_tuic"], (ru, "udp"))
+
     def test_state_migration(self):
         import json
         import tempfile
