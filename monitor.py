@@ -357,12 +357,10 @@ def _exit_checks():
         for link in _exit_links():
             u = urllib.parse.urlsplit(link)
             q = dict(urllib.parse.parse_qsl(u.query))
-            label = u.fragment and urllib.parse.unquote(u.fragment) or ""
             if link.startswith("vmess://"):
                 try:
                     body = link[8:].split("#", 1)[0]
                     data = json.loads(base64.b64decode(body + "=" * (-len(body) % 4)).decode("utf-8", "replace"))
-                    label = str(data.get("ps") or label)
                     vm_host = str(data.get("add") or "")
                     vm_port = int(data.get("port") or 0)
                 except Exception:
@@ -380,10 +378,10 @@ def _exit_checks():
                   and (q.get("type") or "").lower() == "ws" and "de_vless" not in seen):
                 picks.append(("exit:de_vless", "DE VLESS", link, IP_DE, "ru")); seen.add("de_vless")
             elif (link.startswith("vmess://") and vm_host == IP_RU and vm_port == 443
-                  and "RU VMess" in label and "ru_vmess" not in seen):
+                  and "ru_vmess" not in seen):
                 picks.append(("exit:ru_vmess", "RU VMess", link, IP_RU, "ru")); seen.add("ru_vmess")
             elif (link.startswith("trojan://") and vm_host == IP_RU and vm_port == 443
-                  and "RU Trojan" in label and "ru_trojan" not in seen):
+                  and "ru_trojan" not in seen):
                 picks.append(("exit:ru_trojan", "RU Trojan", link, IP_RU, "ru")); seen.add("ru_trojan")
             elif (link.startswith("hysteria2://") and vm_host == IP_RU and vm_port == 2097
                   and "de_hy2" not in seen):
