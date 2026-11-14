@@ -349,6 +349,7 @@ def _exit_links():
 
 
 def _exit_picks(all_links):
+    import links
     picks = []
     seen = set()
     for link in all_links:
@@ -365,7 +366,15 @@ def _exit_picks(all_links):
         else:
             vm_host, vm_port = u.hostname or "", u.port or 0
 
-        if (link.startswith("vless://") and vm_host == IP_RU and vm_port == 443
+        if (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4447
+              and (q.get("security") or "").lower() == "reality"
+              and (q.get("sni") or "") == links.WHITELIST_SNI and "wl_de" not in seen):
+            picks.append(("exit:wl_de", "белые списки DE", link, IP_DE, "de")); seen.add("wl_de")
+        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 2102
+              and (q.get("security") or "").lower() == "reality"
+              and (q.get("sni") or "") == links.RU_WHITELIST_SNI and "wl_ru" not in seen):
+            picks.append(("exit:wl_ru", "белые списки RU", link, IP_RU, "ru")); seen.add("wl_ru")
+        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 443
               and (q.get("type") or "").lower() == "ws" and "ru_vless" not in seen):
             picks.append(("exit:ru_vless", "RU VLESS", link, IP_RU, "ru")); seen.add("ru_vless")
         elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 443

@@ -245,9 +245,8 @@ def _ru_reality_link(uuid, item=_MISSING):
     if not uuid or not sec.get("port") or not sec.get("public_key"):
         return []
     names = sec.get("server_names") or []
-    sni = RU_WHITELIST_SNI if RU_WHITELIST_SNI in names else (names[0] if names else "")
     params = {
-        "encryption": "none", "security": "reality", "sni": sni,
+        "encryption": "none", "security": "reality", "sni": names[0] if names else "",
         "fp": "chrome", "pbk": sec["public_key"], "sid": sec.get("short_id") or "",
         "type": "tcp", "headerType": "none", "flow": sec.get("flow") or REALITY_FLOW,
     }
@@ -369,12 +368,15 @@ def own_links(inbounds, enc, uuid, flow="", allow=None):
     ru = _load_ru()
     if not ru:
         return order(build_links(inbounds, enc, uuid, flow=flow, allow=allow))
-    out = de_via_ru_links(inbounds, enc, uuid, flow=flow, allow=allow)
-    out.extend(_ru_reality_link(uuid, ru))
+    de = de_via_ru_links(inbounds, enc, uuid, flow=flow, allow=allow)
+    ru_reality = _ru_reality_link(uuid, ru)
+    out = list(de)
+    out.extend(ru_reality)
     out.extend(_ru_xhttp_link(uuid, ru))
     out.extend(_ru_links(uuid, ru))
     out.extend(_ru_game_links(uuid, ru))
     out.extend(_ru_hy2_links(_load_hy2()))
+    out.extend(_whitelist_links(inbounds, ru, de, ru_reality))
     return out
 
 
@@ -528,9 +530,7 @@ def de_via_ru_links(inbounds, enc, uuid, flow="", allow=None):
     reality_sni = ""
     try:
         names = (inbounds[2094]["stream"].get("realitySettings") or {}).get("serverNames") or []
-        if WHITELIST_SNI in names:
-            reality_sni = WHITELIST_SNI
-        elif TLS_NAME in names:
+        if TLS_NAME in names:
             reality_sni = TLS_NAME
         elif names:
             reality_sni = names[0]
@@ -576,6 +576,33 @@ def de_via_ru_links(inbounds, enc, uuid, flow="", allow=None):
             seen.add(p)
             result.append(out[p])
     return result
+
+
+def _retag(link, label):
+    if "#" in link:
+        link = link.rsplit("#", 1)[0]
+    return link + "#" + urllib.parse.quote(label)
+
+
+def _whitelist_links(inbounds, ru, de_links, ru_reality):
+    out = []
+    try:
+        names = (inbounds[2094]["stream"].get("realitySettings") or {}).get("serverNames") or []
+    except Exception:
+        names = []
+    base = ""
+    for link in de_links:
+        if link.startswith("vless://") and "@%s:4447?" % RU_HOST in link:
+            base = link
+            break
+    if base and WHITELIST_SNI in names:
+        out.append(_retag(_replace_qs(base, "sni", WHITELIST_SNI),
+                          "белые списки %s" % WHITELIST_SNI))
+    sec = (ru or {}).get("reality") or {}
+    if ru_reality and RU_WHITELIST_SNI in (sec.get("server_names") or []):
+        out.append(_retag(_replace_qs(ru_reality[0], "sni", RU_WHITELIST_SNI),
+                          "белые списки %s" % RU_WHITELIST_SNI))
+    return out
 
 EXPIRED_PARTS = [
     "Эта подписка устарела,",

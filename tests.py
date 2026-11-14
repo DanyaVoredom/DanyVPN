@@ -197,6 +197,7 @@ class MonitorTest(unittest.TestCase):
     def test_exit_picks(self):
         import base64
         import json
+        import links
 
         def vmess(port):
             payload = {"v": "2", "ps": "x", "add": self.monitor.IP_RU, "port": str(port),
@@ -222,10 +223,12 @@ class MonitorTest(unittest.TestCase):
             "trojan://p@%s:443?type=ws&security=tls" % ru,
             "hysteria2://pw@%s:2111" % ru,
             "tuic://u:p@%s:2112" % ru,
+            "vless://u@%s:4447?security=reality&type=tcp&sni=%s" % (ru, links.WHITELIST_SNI),
+            "vless://u@%s:2102?security=reality&type=tcp&sni=%s" % (ru, links.RU_WHITELIST_SNI),
         ]
         picks = self.monitor._exit_picks(all_links)
         got = {p[0]: (p[3], p[4]) for p in picks}
-        self.assertEqual(len(picks), 14)
+        self.assertEqual(len(picks), 16)
         self.assertEqual(got["exit:de_vless"], (de, "ru"))
         self.assertEqual(got["exit:de_vmess"], (de, "de"))
         self.assertEqual(got["exit:de_trojan"], (de, "de"))
@@ -240,6 +243,8 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(got["exit:ru_reality"], (ru, "de"))
         self.assertEqual(got["exit:ru_hy2"], (ru, "udp"))
         self.assertEqual(got["exit:ru_tuic"], (ru, "udp"))
+        self.assertEqual(got["exit:wl_de"], (de, "de"))
+        self.assertEqual(got["exit:wl_ru"], (ru, "ru"))
 
     def test_state_migration(self):
         import json
@@ -338,7 +343,7 @@ class LinksTest(unittest.TestCase):
         })
         links = self.links._ru_reality_link("uuid-1")
         self.assertEqual(len(links), 1)
-        self.assertIn("sni=%s" % self.links.RU_WHITELIST_SNI, links[0])
+        self.assertIn("sni=vpn.yukino.my", links[0])
 
     def test_ru_xhttp_link(self):
         self._write_ru({
@@ -419,7 +424,7 @@ class LinksTest(unittest.TestCase):
             "sni": "vpn.yukino.my", "path": "/ru",
             "alt_port": 443, "alt_label": ru + "VLESS",
             "reality": {"port": 2102, "public_key": "ru-pk", "short_id": "cd",
-                        "server_names": ["vpn.yukino.my"]},
+                        "server_names": ["vpn.yukino.my", self.links.RU_WHITELIST_SNI]},
             "xhttp": {"port": 2106, "path": "/xh", "mode": "packet-up"},
             "games": [
                 {"port": 2103, "path": "/gm", "protocol": "vmess"},
@@ -448,7 +453,8 @@ class LinksTest(unittest.TestCase):
             2088: {"stream": {"network": "ws", "wsSettings": {"path": "/vl"}}},
             2092: {"stream": {"network": "ws", "wsSettings": {"path": "/tr"}}},
             2094: {"stream": {"realitySettings": {
-                "serverNames": ["ya.ru", self.links.TLS_NAME], "shortIds": ["ab"], "publicKey": "pk",
+                "serverNames": ["ya.ru", self.links.TLS_NAME, self.links.WHITELIST_SNI],
+                "shortIds": ["ab"], "publicKey": "pk",
             }}},
             2106: {"stream": {"xhttpSettings": {"path": "/xh", "mode": "packet-up"}}},
         }
@@ -478,6 +484,8 @@ class LinksTest(unittest.TestCase):
             (ru + "Trojan", "trojan", ru_host, 443),
             (ru + "Hysteria2", "hysteria2", ru_host, 2111),
             (ru + "TUIC", "tuic", ru_host, 2112),
+            ("белые списки %s" % self.links.WHITELIST_SNI, "vless", ru_host, 4447),
+            ("белые списки %s" % self.links.RU_WHITELIST_SNI, "vless", ru_host, 2102),
         ]
         actual = []
         for link in out:
@@ -514,7 +522,8 @@ class LinksTest(unittest.TestCase):
         self.assertIn("pbk=pk", reality_link)
         self.assertIn("sid=ab", reality_link)
         self.assertIn("flow=%s" % urllib.parse.quote(flow, safe=""), reality_link)
-        self.assertEqual(self.links.own_links(inbounds, enc, "uuid-1", allow=set()), out[7:])
+        self.assertEqual(self.links.own_links(inbounds, enc, "uuid-1", allow=set()),
+                         out[7:14] + [out[15]])
 
     def test_own_links_respect_allow(self):
         import base64
@@ -612,15 +621,30 @@ class LinksTest(unittest.TestCase):
         self.assertIs(self.links._vpn_addr, addr)
         self.assertTrue(out[0].startswith("vless://uuid-1@185.105.117.230:4447?"))
 
-    def test_de_via_ru_whitelist_sni(self):
+    def test_whitelist_links(self):
+        import urllib.parse
         inbounds = {
             2094: {"stream": {"realitySettings": {
                 "serverNames": ["ya.ru", self.links.TLS_NAME, self.links.WHITELIST_SNI],
                 "shortIds": ["ab"], "publicKey": "pk",
             }}},
         }
-        out = self.links.de_via_ru_links(inbounds, {}, "uuid-1")
-        self.assertIn("sni=%s" % self.links.WHITELIST_SNI, out[0])
+        self._write_ru({
+            "host": "185.105.117.230",
+            "reality": {
+                "port": 2102, "public_key": "ru-pk", "short_id": "cd",
+                "server_names": ["vpn.yukino.my", self.links.RU_WHITELIST_SNI],
+            },
+        })
+        out = self.links.own_links(inbounds, {}, "uuid-1")
+        self.assertEqual(len(out), 4)
+        self.assertIn("sni=%s" % self.links.TLS_NAME, out[0])
+        self.assertIn("sni=vpn.yukino.my", out[1])
+        wl = [l for l in out if urllib.parse.unquote(
+            urllib.parse.urlsplit(l).fragment).startswith("белые списки")]
+        self.assertEqual(len(wl), 2)
+        self.assertIn("sni=%s" % self.links.WHITELIST_SNI, wl[0])
+        self.assertIn("sni=%s" % self.links.RU_WHITELIST_SNI, wl[1])
 
     def test_reality_link(self):
         inbounds = {
