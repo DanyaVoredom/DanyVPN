@@ -2,12 +2,16 @@ import base64
 import json
 import urllib.parse
 
+from links import WHITELIST_LABEL
+
 AUTO_NAME = "\u0410\u0432\u0442\u043e"
 AUTO_RU = "\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f"
 AUTO_DE = "\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"
 TEST_URL = "https://www.gstatic.com/generate_204"
 RU_FLAG = "\U0001F1F7\U0001F1FA"
 DE_FLAG = "\U0001F1E9\U0001F1EA"
+WL_DE_PORT = 4447
+WL_RU_PORT = 2102
 
 DIRECT = {"tag": "direct", "protocol": "freedom", "settings": {"redirect": "", "noises": []}}
 BLOCK = {"tag": "block", "protocol": "blackhole", "settings": {"response": {"type": "http"}}}
@@ -332,8 +336,14 @@ def subscription(links):
     if not items:
         return ""
     all_proxies = [proxy for _, proxy in items]
-    ru_proxies = [proxy for remark, proxy in items if remark.startswith(RU_FLAG)]
-    de_proxies = [proxy for remark, proxy in items if remark.startswith(DE_FLAG)]
+    ru_proxies = [proxy for remark, proxy in items
+                  if remark.startswith(RU_FLAG)
+                  or (remark.startswith(WHITELIST_LABEL)
+                      and (proxy["settings"].get("port") or 0) == WL_RU_PORT)]
+    de_proxies = [proxy for remark, proxy in items
+                  if remark.startswith(DE_FLAG)
+                  or (remark.startswith(WHITELIST_LABEL)
+                      and (proxy["settings"].get("port") or 0) == WL_DE_PORT)]
     autos = [_auto(all_proxies)]
     if ru_proxies:
         autos.append(_auto(ru_proxies, name=AUTO_RU))

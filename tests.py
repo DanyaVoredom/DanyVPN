@@ -226,12 +226,16 @@ class MonitorTest(unittest.TestCase):
             "trojan://p@%s:443?type=ws&security=tls" % ru,
             "hysteria2://pw@%s:2111" % ru,
             "tuic://u:p@%s:2112" % ru,
-            "vless://u@%s:4447?security=reality&type=tcp&sni=%s" % (ru, links.WHITELIST_SNI),
-            "vless://u@%s:2102?security=reality&type=tcp&sni=%s" % (ru, links.RU_WHITELIST_SNI),
         ]
+        all_links.extend(
+            "vless://u@%s:4447?security=reality&type=tcp&sni=%s" % (ru, sni)
+            for sni in links.WHITELIST_DE_SNIS)
+        all_links.extend(
+            "vless://u@%s:2102?security=reality&type=tcp&sni=%s" % (ru, sni)
+            for sni in links.WHITELIST_RU_SNIS)
         picks = self.monitor._exit_picks(all_links)
         got = {p[0]: (p[3], p[4]) for p in picks}
-        self.assertEqual(len(picks), 16)
+        self.assertEqual(len(picks), 22)
         self.assertEqual(got["exit:de_vless"], (de, "ru"))
         self.assertEqual(got["exit:de_vmess"], (de, "de"))
         self.assertEqual(got["exit:de_trojan"], (de, "de"))
@@ -246,8 +250,17 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(got["exit:ru_reality"], (ru, "de"))
         self.assertEqual(got["exit:ru_hy2"], (ru, "udp"))
         self.assertEqual(got["exit:ru_tuic"], (ru, "udp"))
-        self.assertEqual(got["exit:wl_de"], (de, "de"))
-        self.assertEqual(got["exit:wl_ru"], (ru, "ru"))
+        for sni in links.WHITELIST_DE_SNIS:
+            self.assertEqual(got["exit:wl_de:%s" % sni], (de, "de"))
+        for sni in links.WHITELIST_RU_SNIS:
+            self.assertEqual(got["exit:wl_ru:%s" % sni], (ru, "ru"))
+        labels = {p[0]: p[1] for p in picks}
+        for sni in links.WHITELIST_DE_SNIS:
+            self.assertEqual(labels["exit:wl_de:%s" % sni],
+                             "%s %s" % (links.WHITELIST_LABEL, sni))
+        for sni in links.WHITELIST_RU_SNIS:
+            self.assertEqual(labels["exit:wl_ru:%s" % sni],
+                             "%s %s" % (links.WHITELIST_LABEL, sni))
 
     def test_state_migration(self):
         import json
@@ -341,7 +354,7 @@ class LinksTest(unittest.TestCase):
             "host": "185.105.117.230",
             "reality": {
                 "port": 2102, "public_key": "pk", "short_id": "ab",
-                "server_names": ["vpn.yukino.my", self.links.RU_WHITELIST_SNI],
+                "server_names": ["vpn.yukino.my"] + self.links.WHITELIST_RU_SNIS,
             },
         })
         links = self.links._ru_reality_link("uuid-1")
@@ -427,7 +440,7 @@ class LinksTest(unittest.TestCase):
             "sni": "vpn.yukino.my", "path": "/ru",
             "alt_port": 443, "alt_label": ru + "VLESS",
             "reality": {"port": 2102, "public_key": "ru-pk", "short_id": "cd",
-                        "server_names": ["vpn.yukino.my", self.links.RU_WHITELIST_SNI]},
+                        "server_names": ["vpn.yukino.my"] + self.links.WHITELIST_RU_SNIS},
             "xhttp": {"port": 2106, "path": "/xh", "mode": "packet-up"},
             "games": [
                 {"port": 2103, "path": "/gm", "protocol": "vmess"},
@@ -456,7 +469,7 @@ class LinksTest(unittest.TestCase):
             2088: {"stream": {"network": "ws", "wsSettings": {"path": "/vl"}}},
             2092: {"stream": {"network": "ws", "wsSettings": {"path": "/tr"}}},
             2094: {"stream": {"realitySettings": {
-                "serverNames": ["ya.ru", self.links.TLS_NAME, self.links.WHITELIST_SNI],
+                "serverNames": ["ya.ru", self.links.TLS_NAME] + self.links.WHITELIST_DE_SNIS,
                 "shortIds": ["ab"], "publicKey": "pk",
             }}},
             2106: {"stream": {"xhttpSettings": {"path": "/xh", "mode": "packet-up"}}},
@@ -487,9 +500,13 @@ class LinksTest(unittest.TestCase):
             (ru + "Trojan", "trojan", ru_host, 443),
             (ru + "Hysteria2", "hysteria2", ru_host, 2111),
             (ru + "TUIC", "tuic", ru_host, 2112),
-            ("белые списки %s" % self.links.WHITELIST_SNI, "vless", ru_host, 4447),
-            ("белые списки %s" % self.links.RU_WHITELIST_SNI, "vless", ru_host, 2102),
         ]
+        expected.extend(
+            ("%s %s" % (self.links.WHITELIST_LABEL, sni), "vless", ru_host, 4447)
+            for sni in self.links.WHITELIST_DE_SNIS)
+        expected.extend(
+            ("%s %s" % (self.links.WHITELIST_LABEL, sni), "vless", ru_host, 2102)
+            for sni in self.links.WHITELIST_RU_SNIS)
         actual = []
         for link in out:
             if link.startswith("vmess://"):
@@ -519,14 +536,44 @@ class LinksTest(unittest.TestCase):
              "\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"] + profile_names,
         )
         self.assertEqual(docs[0]["routing"]["balancers"][0]["strategy"]["type"], "leastPing")
+        clash_groups = {g["name"]: g["proxies"]
+                        for g in clash._country_groups(clash.proxies(out))}
+        for sni in self.links.WHITELIST_DE_SNIS:
+            name = "%s %s" % (self.links.WHITELIST_LABEL, sni)
+            self.assertIn(name, clash_groups["\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"])
+            self.assertNotIn(name, clash_groups["\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f"])
+            self.assertIn(name, clash_groups["\u0410\u0432\u0442\u043e"])
+        for sni in self.links.WHITELIST_RU_SNIS:
+            name = "%s %s" % (self.links.WHITELIST_LABEL, sni)
+            self.assertIn(name, clash_groups["\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f"])
+            self.assertNotIn(name, clash_groups["\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"])
+            self.assertIn(name, clash_groups["\u0410\u0432\u0442\u043e"])
+
+        def reality_snis(doc):
+            snis = []
+            for ob in doc["outbounds"]:
+                rs = (ob.get("streamSettings") or {}).get("realitySettings") or {}
+                if rs.get("serverName"):
+                    snis.append(rs["serverName"])
+            return snis
+
+        auto_de = [d for d in docs if d["remarks"] == "\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"][0]
+        auto_ru = [d for d in docs if d["remarks"] == "\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f"][0]
+        for sni in self.links.WHITELIST_DE_SNIS:
+            self.assertIn(sni, reality_snis(auto_de))
+            self.assertNotIn(sni, reality_snis(auto_ru))
+        for sni in self.links.WHITELIST_RU_SNIS:
+            self.assertIn(sni, reality_snis(auto_ru))
+            self.assertNotIn(sni, reality_snis(auto_de))
         reality_link = [link for link in out if "@%s:4447?" % ru_host in link][0]
         self.assertIn("security=reality", reality_link)
         self.assertIn("sni=%s" % self.links.TLS_NAME, reality_link)
         self.assertIn("pbk=pk", reality_link)
         self.assertIn("sid=ab", reality_link)
         self.assertIn("flow=%s" % urllib.parse.quote(flow, safe=""), reality_link)
+        n_de = len(self.links.WHITELIST_DE_SNIS)
         self.assertEqual(self.links.own_links(inbounds, enc, "uuid-1", allow=set()),
-                         out[7:14] + [out[15]])
+                         out[7:14] + out[14 + n_de:])
 
     def test_own_links_respect_allow(self):
         import base64
@@ -628,7 +675,7 @@ class LinksTest(unittest.TestCase):
         import urllib.parse
         inbounds = {
             2094: {"stream": {"realitySettings": {
-                "serverNames": ["ya.ru", self.links.TLS_NAME, self.links.WHITELIST_SNI],
+                "serverNames": ["ya.ru", self.links.TLS_NAME] + self.links.WHITELIST_DE_SNIS,
                 "shortIds": ["ab"], "publicKey": "pk",
             }}},
         }
@@ -636,18 +683,23 @@ class LinksTest(unittest.TestCase):
             "host": "185.105.117.230",
             "reality": {
                 "port": 2102, "public_key": "ru-pk", "short_id": "cd",
-                "server_names": ["vpn.yukino.my", self.links.RU_WHITELIST_SNI],
+                "server_names": ["vpn.yukino.my"] + self.links.WHITELIST_RU_SNIS,
             },
         })
         out = self.links.own_links(inbounds, {}, "uuid-1")
-        self.assertEqual(len(out), 4)
+        self.assertEqual(len(out), 2 + len(self.links.WHITELIST_DE_SNIS)
+                         + len(self.links.WHITELIST_RU_SNIS))
         self.assertIn("sni=%s" % self.links.TLS_NAME, out[0])
         self.assertIn("sni=vpn.yukino.my", out[1])
         wl = [l for l in out if urllib.parse.unquote(
-            urllib.parse.urlsplit(l).fragment).startswith("белые списки")]
-        self.assertEqual(len(wl), 2)
-        self.assertIn("sni=%s" % self.links.WHITELIST_SNI, wl[0])
-        self.assertIn("sni=%s" % self.links.RU_WHITELIST_SNI, wl[1])
+            urllib.parse.urlsplit(l).fragment).startswith(self.links.WHITELIST_LABEL)]
+        self.assertEqual(len(wl), len(self.links.WHITELIST_DE_SNIS)
+                         + len(self.links.WHITELIST_RU_SNIS))
+        for link, sni in zip(wl, self.links.WHITELIST_DE_SNIS):
+            self.assertIn("sni=%s" % sni, link)
+        for link, sni in zip(wl[len(self.links.WHITELIST_DE_SNIS):],
+                             self.links.WHITELIST_RU_SNIS):
+            self.assertIn("sni=%s" % sni, link)
 
     def test_reality_link(self):
         inbounds = {
@@ -700,8 +752,8 @@ class XuiValidateTest(unittest.TestCase):
         old_db = xui_validate.XUI_DB
         try:
             good = {"realitySettings": {
-                "serverNames": ["ya.ru", links.TLS_NAME, links.WHITELIST_SNI], "shortIds": ["ab"],
-                "publicKey": "pk", "minClientVer": "0.0.0"}}
+                "serverNames": ["ya.ru", links.TLS_NAME] + links.WHITELIST_DE_SNIS,
+                "shortIds": ["ab"], "publicKey": "pk", "minClientVer": "0.0.0"}}
             xui_validate.XUI_DB = self._db(tmp, good)
             self.assertEqual(xui_validate.validate(), [])
 
@@ -718,7 +770,8 @@ class XuiValidateTest(unittest.TestCase):
             xui_validate.XUI_DB = self._db(tmp, bad_sni)
             problems = xui_validate.validate()
             self.assertTrue(any(links.TLS_NAME in p for p in problems))
-            self.assertTrue(any(links.WHITELIST_SNI in p for p in problems))
+            for sni in links.WHITELIST_DE_SNIS:
+                self.assertTrue(any(sni in p for p in problems))
         finally:
             xui_validate.XUI_DB = old_db
             shutil.rmtree(tmp, ignore_errors=True)

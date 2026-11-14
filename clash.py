@@ -2,12 +2,16 @@ import base64
 import json
 import urllib.parse
 
+from links import WHITELIST_LABEL
+
 AUTO_NAME = "\u0410\u0432\u0442\u043e"
 AUTO_RU = "\u0410\u0432\u0442\u043e \u0420\u043e\u0441\u0441\u0438\u044f"
 AUTO_DE = "\u0410\u0432\u0442\u043e \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"
 TEST_URL = "https://www.gstatic.com/generate_204"
 RU_FLAG = "\U0001F1F7\U0001F1FA"
 DE_FLAG = "\U0001F1E9\U0001F1EA"
+WL_DE_PORT = 4447
+WL_RU_PORT = 2102
 
 
 def _scalar(value):
@@ -260,25 +264,35 @@ def _auto_group(name, names):
     }
 
 
-def subscription(links):
-    items = proxies(links)
-    if not items:
-        return ""
+def _country_groups(items):
     names = [item["name"] for item in items]
-    ru_names = [item["name"] for item in items if item["name"].startswith(RU_FLAG)]
-    de_names = [item["name"] for item in items if item["name"].startswith(DE_FLAG)]
+    ru_names = [item["name"] for item in items
+                if item["name"].startswith(RU_FLAG)
+                or (item["name"].startswith(WHITELIST_LABEL)
+                    and item.get("port") == WL_RU_PORT)]
+    de_names = [item["name"] for item in items
+                if item["name"].startswith(DE_FLAG)
+                or (item["name"].startswith(WHITELIST_LABEL)
+                    and item.get("port") == WL_DE_PORT)]
     groups = [_auto_group(AUTO_NAME, names)]
     if ru_names:
         groups.append(_auto_group(AUTO_RU, ru_names))
     if de_names:
         groups.append(_auto_group(AUTO_DE, de_names))
+    return groups
+
+
+def subscription(links):
+    items = proxies(links)
+    if not items:
+        return ""
     config = {
         "mixed-port": 7890,
         "allow-lan": False,
         "mode": "rule",
         "log-level": "info",
         "proxies": items,
-        "proxy-groups": groups,
+        "proxy-groups": _country_groups(items),
         "rules": ["MATCH," + AUTO_NAME],
     }
     return "\n".join(_dump(config)) + "\n"

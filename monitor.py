@@ -368,12 +368,20 @@ def _exit_picks(all_links):
 
         if (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4447
               and (q.get("security") or "").lower() == "reality"
-              and (q.get("sni") or "") == links.WHITELIST_SNI and "wl_de" not in seen):
-            picks.append(("exit:wl_de", "белые списки DE", link, IP_DE, "de")); seen.add("wl_de")
+              and (q.get("sni") or "") in links.WHITELIST_DE_SNIS):
+            sni = q["sni"]
+            key = "exit:wl_de:%s" % sni
+            if key not in seen:
+                picks.append((key, "%s %s" % (links.WHITELIST_LABEL, sni),
+                              link, IP_DE, "de")); seen.add(key)
         elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 2102
               and (q.get("security") or "").lower() == "reality"
-              and (q.get("sni") or "") == links.RU_WHITELIST_SNI and "wl_ru" not in seen):
-            picks.append(("exit:wl_ru", "белые списки RU", link, IP_RU, "ru")); seen.add("wl_ru")
+              and (q.get("sni") or "") in links.WHITELIST_RU_SNIS):
+            sni = q["sni"]
+            key = "exit:wl_ru:%s" % sni
+            if key not in seen:
+                picks.append((key, "%s %s" % (links.WHITELIST_LABEL, sni),
+                              link, IP_RU, "ru")); seen.add(key)
         elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 443
               and (q.get("type") or "").lower() == "ws" and "ru_vless" not in seen):
             picks.append(("exit:ru_vless", "RU VLESS", link, IP_RU, "ru")); seen.add("ru_vless")
@@ -890,6 +898,8 @@ def label_of(key):
     if kind == "cert":
         return "сертификат TLS"
     if kind == "exit":
+        if name.startswith("wl_de:") or name.startswith("wl_ru:"):
+            return "выход белые списки " + name.split(":", 1)[1]
         return "выход " + name
     if kind == "net":
         return "интерфейс " + name
