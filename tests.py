@@ -501,10 +501,9 @@ class LinksTest(unittest.TestCase):
         profile_names = [name for name, proto, _, _ in expected if proto != "tuic"]
         self.assertEqual(
             [doc["remarks"] for doc in docs],
-            ["\u0410\u0432\u0442\u043e", "\u0410\u0432\u0442\u043e - \u0420\u043e\u0441\u0441\u0438\u044f",
+            ["\u0410\u0432\u0442\u043e - \u0412\u0441\u0435", "\u0410\u0432\u0442\u043e - \u0420\u043e\u0441\u0441\u0438\u044f",
              "\u0410\u0432\u0442\u043e - \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f",
-             "\u0410\u0432\u0442\u043e - \u043e\u0431\u0445\u043e\u0434 \u0431\u0435\u043b\u044b\u0445 \u0441\u043f\u0438\u0441\u043a\u043e\u0432 "
-             "(\u0433\u043b\u0443\u0448\u0438\u043b\u043e\u043a)"] + profile_names,
+             "\u0410\u0432\u0442\u043e - \u041e\u0431\u0445\u043e\u0434 \u0433\u043b\u0443\u0448\u0438\u043b\u043e\u043a"] + profile_names,
         )
         self.assertEqual(docs[0]["routing"]["balancers"][0]["strategy"]["type"], "leastPing")
 
@@ -525,8 +524,7 @@ class LinksTest(unittest.TestCase):
             self.assertIn(sni, reality_snis(auto_ru))
             self.assertNotIn(sni, reality_snis(auto_de))
         auto_wl = [d for d in docs
-                   if d["remarks"] == ("\u0410\u0432\u0442\u043e - \u043e\u0431\u0445\u043e\u0434 \u0431\u0435\u043b\u044b\u0445 "
-                                       "\u0441\u043f\u0438\u0441\u043a\u043e\u0432 (\u0433\u043b\u0443\u0448\u0438\u043b\u043e\u043a)")][0]
+                   if d["remarks"] == "\u0410\u0432\u0442\u043e - \u041e\u0431\u0445\u043e\u0434 \u0433\u043b\u0443\u0448\u0438\u043b\u043e\u043a"][0]
         self.assertEqual(sorted(reality_snis(auto_wl)),
                          sorted(self.links.WHITELIST_DE_SNIS + self.links.WHITELIST_RU_SNIS))
         self.assertEqual(len(auto_wl["outbounds"]) - 2,
@@ -848,7 +846,7 @@ class HappTest(unittest.TestCase):
                 "#\u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438")
         docs = json.loads(happ.subscription([node, white, game, hy2, hy2w]))
         remarks = [doc["remarks"] for doc in docs]
-        self.assertEqual(remarks[0], "\u0410\u0432\u0442\u043e")
+        self.assertEqual(remarks[0], "\u0410\u0432\u0442\u043e - \u0412\u0441\u0435")
         self.assertNotIn("\u0410\u0432\u0442\u043e \u0431\u0435\u043b\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", remarks)
         self.assertNotIn("\u0410\u0432\u0442\u043e \u0447\u0435\u0440\u043d\u044b\u0435 \u0441\u043f\u0438\u0441\u043a\u0438", remarks)
         self.assertNotIn("\u0410\u0432\u0442\u043e \u0438\u0433\u0440\u043e\u0432\u044b\u0435", remarks)
