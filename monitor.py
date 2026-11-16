@@ -6,7 +6,6 @@ import socket
 import sqlite3
 import ssl
 import subprocess
-import tempfile
 import time
 import urllib.parse
 import urllib.request
@@ -21,8 +20,6 @@ RU_KNOWN_HOSTS = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "deploy", "ru_known_hosts")
 SSH_CM = ["-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/danyvpn-mon-%C",
           "-o", "ControlPersist=300"]
-XRAY = "/usr/local/x-ui/bin/xray-linux-amd64"
-SINGBOX = "/usr/local/bin/sing-box"
 TLS_HOST = "game.37.114.46.113.sslip.io"
 TLS_MIN_DAYS = 14
 IP_DE = "37.114.46.113"
@@ -102,6 +99,11 @@ HTTP_CHECKS = {
 }
 
 DISK_MIN_FREE_PCT = 10
+MEM_MIN_FREE_PCT = 10
+LOAD_MAX_FACTOR = 6
+CONN_MAX = 5000
+BACKEND_PORT = 8000
+BACKEND_CONN_MAX = 2000
 
 
 def _run(cmd):
@@ -295,17 +297,6 @@ def _ru_site_check():
         return False
 
 
-def _wait_port(port, timeout=8):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        try:
-            socket.create_connection(("127.0.0.1", port), 0.3).close()
-            return True
-        except OSError:
-            time.sleep(0.2)
-    return False
-
-
 def _exit_links():
     import links
     con = sqlite3.connect("file:%s?mode=ro" % XUI_DB, uri=True)
@@ -347,7 +338,7 @@ def _exit_picks(all_links):
             key = "exit:wl_de:%s" % sni
             if key not in seen:
                 picks.append((key, "%s - %s" % (links.WHITELIST_LABEL, sni),
-                              link, IP_DE, "de")); seen.add(key)
+                              link, IP_DE, "ru")); seen.add(key)
         elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 2102
               and (q.get("security") or "").lower() == "reality"
               and (q.get("sni") or "") in links.WHITELIST_RU_SNIS):
@@ -364,25 +355,25 @@ def _exit_picks(all_links):
             picks.append(("exit:ru_xhttp", "RU XHTTP", link, IP_RU, "ru")); seen.add("ru_xhttp")
         elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 2102
               and (q.get("security") or "").lower() == "reality" and "ru_reality" not in seen):
-            picks.append(("exit:ru_reality", "RU Reality", link, IP_RU, "de")); seen.add("ru_reality")
+            picks.append(("exit:ru_reality", "RU Reality", link, IP_RU, "ru")); seen.add("ru_reality")
         elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4447
               and (q.get("security") or "").lower() == "reality" and "de_reality" not in seen):
-            picks.append(("exit:de_reality", "DE Reality", link, IP_DE, "de")); seen.add("de_reality")
+            picks.append(("exit:de_reality", "DE Reality", link, IP_DE, "ru")); seen.add("de_reality")
         elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4443
               and (q.get("type") or "").lower() == "ws" and "de_vless" not in seen):
             picks.append(("exit:de_vless", "DE VLESS", link, IP_DE, "ru")); seen.add("de_vless")
         elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4446
               and (q.get("type") or "").lower() == "xhttp" and "de_xhttp" not in seen):
-            picks.append(("exit:de_xhttp", "DE XHTTP", link, IP_DE, "de")); seen.add("de_xhttp")
+            picks.append(("exit:de_xhttp", "DE XHTTP", link, IP_DE, "ru")); seen.add("de_xhttp")
         elif (link.startswith("vmess://") and vm_host == IP_RU and vm_port == 4444
               and "de_vmess" not in seen):
-            picks.append(("exit:de_vmess", "DE VMess", link, IP_DE, "de")); seen.add("de_vmess")
+            picks.append(("exit:de_vmess", "DE VMess", link, IP_DE, "ru")); seen.add("de_vmess")
         elif (link.startswith("vmess://") and vm_host == IP_RU and vm_port == 443
               and "ru_vmess" not in seen):
             picks.append(("exit:ru_vmess", "RU VMess", link, IP_RU, "ru")); seen.add("ru_vmess")
         elif (link.startswith("trojan://") and vm_host == IP_RU and vm_port == 4445
               and "de_trojan" not in seen):
-            picks.append(("exit:de_trojan", "DE Trojan", link, IP_DE, "de")); seen.add("de_trojan")
+            picks.append(("exit:de_trojan", "DE Trojan", link, IP_DE, "ru")); seen.add("de_trojan")
         elif (link.startswith("trojan://") and vm_host == IP_RU and vm_port == 443
               and "ru_trojan" not in seen):
             picks.append(("exit:ru_trojan", "RU Trojan", link, IP_RU, "ru")); seen.add("ru_trojan")
@@ -402,90 +393,21 @@ def _exit_picks(all_links):
 
 
 def _exit_checks():
-    import happ
-
     try:
         picks = _exit_picks(_exit_links())
     except Exception as exc:
         return {}, ["выход: %s" % exc]
     state = {}
     problems = []
-    de_picks = [p for p in picks if p[4] == "de"]
     ru_picks = [p for p in picks if p[4] == "ru"]
     udp_picks = [p for p in picks if p[4] == "udp"]
-    de_args = [(index, key, label, link, expected)
-               for index, (key, label, link, expected, _) in enumerate(de_picks)]
-    de_results = _map(lambda args: _run_exit_check(happ, *args), de_args)
-    for (key, label, link, expected, _), (ok, ip) in zip(de_picks, de_results):
-        state[key] = ok
-        if not ok:
-            problems.append("выход %s: %s вместо %s" % (label, ip or "нет ответа", expected))
     ru_state, ru_problems = _ru_exit_checks([(k, l, ln, e) for k, l, ln, e, _ in ru_picks])
     state.update(ru_state)
     problems.extend(ru_problems)
-    udp_state, udp_problems = _udp_exit_checks([(k, l, ln, e) for k, l, ln, e, _ in udp_picks])
+    udp_state, udp_problems = _ru_udp_exit_checks([(k, l, ln, e) for k, l, ln, e, _ in udp_picks])
     state.update(udp_state)
     problems.extend(udp_problems)
     return state, problems
-
-
-def _run_exit_check(happ, index, key, label, link, expected):
-    ok, ip = False, None
-    for delay in (0, 2, 5):
-        if delay:
-            time.sleep(delay)
-        ok, ip = _run_exit_check_once(happ, index, key, label, link, expected)
-        if ok:
-            break
-    return ok, ip
-
-
-def _run_exit_check_once(happ, index, key, label, link, expected):
-    proxy = None
-    for prefix, func in happ.CONVERTERS:
-        if link.startswith(prefix):
-            proxy = func(link)
-            break
-    if not proxy:
-        return False, "не удалось разобрать"
-    cfg = happ._base("test", [proxy, happ.DIRECT, happ.BLOCK],
-                     [{"type": "field", "network": "tcp,udp", "outboundTag": "proxy"}])
-    port = 39080 + index * 10
-    for offset, inbound in enumerate(cfg["inbounds"]):
-        inbound["port"] = port + offset
-    fd, path = tempfile.mkstemp(suffix=".json")
-    os.close(fd)
-    proc = None
-    try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, ensure_ascii=False)
-        proc = subprocess.Popen([XRAY, "run", "-config", path],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if not _wait_port(port):
-            return False, "xray не запустился"
-        r = subprocess.run(
-            ["curl", "-s", "-m", "15", "--socks5-hostname", "127.0.0.1:%d" % port,
-             "https://api.ipify.org"],
-            capture_output=True, text=True, timeout=20,
-        )
-        ip = r.stdout.strip()
-        return ip == expected, ip
-    except Exception as exc:
-        return False, str(exc)
-    finally:
-        if proc:
-            try:
-                proc.terminate()
-                proc.wait(5)
-            except Exception:
-                try:
-                    proc.kill()
-                except Exception:
-                    pass
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
 
 
 def _singbox_outbound(link):
@@ -517,70 +439,6 @@ def _singbox_outbound(link):
             },
         }
     return None
-
-
-def _udp_exit_checks(picks):
-    state = {}
-    problems = []
-    for index, (key, label, link, expected) in enumerate(picks):
-        outbound = _singbox_outbound(link)
-        if not outbound:
-            state[key] = False
-            problems.append("выход %s: не удалось разобрать" % label)
-            continue
-        port = 39380 + index * 10
-        cfg = {
-            "log": {"level": "error"},
-            "inbounds": [{"type": "socks", "listen": "127.0.0.1", "listen_port": port}],
-            "outbounds": [outbound],
-        }
-        fd, path = tempfile.mkstemp(suffix=".json")
-        os.close(fd)
-        proc = None
-        try:
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(cfg, f, ensure_ascii=False)
-            proc = subprocess.Popen([SINGBOX, "run", "-c", path],
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            if not _wait_port(port):
-                state[key] = False
-                problems.append("выход %s: sing-box не запустился" % label)
-                continue
-            r = subprocess.run(
-                ["curl", "-s", "-m", "15", "--socks5-hostname", "127.0.0.1:%d" % port,
-                 "https://api.ipify.org"],
-                capture_output=True, text=True, timeout=20,
-            )
-            ip = r.stdout.strip()
-            if ip != expected:
-                time.sleep(2)
-                r = subprocess.run(
-                    ["curl", "-s", "-m", "15", "--socks5-hostname", "127.0.0.1:%d" % port,
-                     "https://api.ipify.org"],
-                    capture_output=True, text=True, timeout=20,
-                )
-                ip = r.stdout.strip()
-            state[key] = ip == expected
-            if ip != expected:
-                problems.append("выход %s: %s вместо %s" % (label, ip or "нет ответа", expected))
-        except Exception as exc:
-            state[key] = False
-            problems.append("выход %s: %s" % (label, exc))
-        finally:
-            if proc:
-                try:
-                    proc.terminate()
-                    proc.wait(5)
-                except Exception:
-                    try:
-                        proc.kill()
-                    except Exception:
-                        pass
-            try:
-                os.unlink(path)
-            except OSError:
-                pass
-    return state, problems
 
 
 def _ru_exit_checks(picks):
@@ -618,12 +476,12 @@ def _ru_exit_checks(picks):
         items.append({"key": key, "label": label, "expected": expected, "config": cfg, "port": port})
     payload = base64.b64encode(json.dumps(items, ensure_ascii=False).encode("utf-8")).decode("ascii")
     remote = r'''import base64,json,subprocess,tempfile,time,os,sys
+from concurrent.futures import ThreadPoolExecutor
 items=json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
 XRAY="/usr/local/x-ui/bin/xray-linux-amd64"
-out=[]
-for it in items:
+def one(it):
     if not it.get('config'):
-        out.append([it['key'],False,'не удалось разобрать',it['label'],it['expected']]); continue
+        return [it['key'],False,'не удалось разобрать',it['label'],it['expected']]
     fd,path=tempfile.mkstemp(suffix='.json'); os.close(fd)
     open(path,'w',encoding='utf-8').write(json.dumps(it['config'],ensure_ascii=False))
     proc=subprocess.Popen([XRAY,'run','-config',path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -634,16 +492,15 @@ for it in items:
                 import socket; s=socket.socket(); s.settimeout(0.2); s.connect(('127.0.0.1',it['port'])); s.close(); okp=True; break
             except Exception: time.sleep(0.2)
         if not okp:
-            out.append([it['key'],False,'xray не запустился',it['label'],it['expected']]); continue
-        r=subprocess.run(['curl','-s','-m','15','--socks5-hostname','127.0.0.1:%d'%it['port'],'https://api.ipify.org'], capture_output=True, text=True, timeout=20)
-        ip=r.stdout.strip()
-        if ip!=it['expected']:
-            time.sleep(2)
-            r=subprocess.run(['curl','-s','-m','15','--socks5-hostname','127.0.0.1:%d'%it['port'],'https://api.ipify.org'], capture_output=True, text=True, timeout=20)
+            return [it['key'],False,'xray не запустился',it['label'],it['expected']]
+        ip=''
+        for url in ('https://api.ipify.org','https://ifconfig.me/ip','https://icanhazip.com'):
+            r=subprocess.run(['curl','-s','-m','10','--socks5-hostname','127.0.0.1:%d'%it['port'],url], capture_output=True, text=True, timeout=15)
             ip=r.stdout.strip()
-        out.append([it['key'], ip==it['expected'], ip, it['label'], it['expected']])
+            if ip: break
+        return [it['key'], ip==it['expected'], ip, it['label'], it['expected']]
     except Exception as e:
-        out.append([it['key'],False,str(e),it['label'],it['expected']])
+        return [it['key'],False,str(e),it['label'],it['expected']]
     finally:
         try: proc.terminate(); proc.wait(5)
         except Exception:
@@ -651,13 +508,114 @@ for it in items:
             except Exception: pass
         try: os.unlink(path)
         except Exception: pass
+def one2(it):
+    row=one(it)
+    for _ in range(2):
+        if row[1]:
+            return row
+        time.sleep(2)
+        row=one(it)
+    return row
+with ThreadPoolExecutor(max_workers=6) as ex:
+    out=list(ex.map(one2, items))
 print(json.dumps(out, ensure_ascii=False))
 '''
     try:
-        r = _ssh(["python3", "-", payload], input=remote, timeout=120)
+        r = _ssh(["python3", "-", payload], input=remote, timeout=240)
         rows = json.loads(r.stdout.strip() or "[]") if r.returncode == 0 else []
     except Exception as exc:
         return {k: False for k, *_ in ru}, ["выход RU: %s" % exc]
+    state = {}
+    problems = []
+    got = {row[0]: row for row in rows}
+    for key, label, _, expected in ru:
+        row = got.get(key)
+        if not row:
+            state[key] = False
+            problems.append("выход %s: нет ответа" % label)
+        else:
+            state[key] = bool(row[1])
+            if not row[1]:
+                problems.append("выход %s: %s вместо %s" % (label, row[2] or "нет ответа", expected))
+    return state, problems
+
+
+def _ru_udp_exit_checks(picks):
+    ru = []
+    for key, label, link, expected in picks:
+        outbound = _singbox_outbound(link)
+        if outbound and key.startswith("exit:de_"):
+            outbound = dict(outbound)
+            outbound["server"] = "10.10.10.2"
+        if outbound:
+            ru.append((key, label, outbound, expected))
+        else:
+            ru.append((key, label, None, expected))
+    if not ru:
+        return {}, []
+    items = []
+    for index, (key, label, outbound, expected) in enumerate(ru):
+        if not outbound:
+            items.append({"key": key, "label": label, "expected": expected, "config": None})
+            continue
+        port = 39380 + index * 10
+        cfg = {
+            "log": {"level": "error"},
+            "inbounds": [{"type": "socks", "listen": "127.0.0.1", "listen_port": port}],
+            "outbounds": [outbound],
+        }
+        items.append({"key": key, "label": label, "expected": expected, "config": cfg, "port": port})
+    payload = base64.b64encode(json.dumps(items, ensure_ascii=False).encode("utf-8")).decode("ascii")
+    remote = r'''import base64,json,subprocess,tempfile,time,os,sys
+from concurrent.futures import ThreadPoolExecutor
+items=json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+BIN="/usr/local/bin/sing-box"
+def one(it):
+    if not it.get('config'):
+        return [it['key'],False,'не удалось разобрать',it['label'],it['expected']]
+    fd,path=tempfile.mkstemp(suffix='.json'); os.close(fd)
+    open(path,'w',encoding='utf-8').write(json.dumps(it['config'],ensure_ascii=False))
+    proc=subprocess.Popen([BIN,'run','-c',path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        okp=False
+        for _ in range(40):
+            try:
+                import socket; s=socket.socket(); s.settimeout(0.2); s.connect(('127.0.0.1',it['port'])); s.close(); okp=True; break
+            except Exception: time.sleep(0.2)
+        if not okp:
+            return [it['key'],False,'sing-box не запустился',it['label'],it['expected']]
+        ip=''
+        for url in ('https://api.ipify.org','https://ifconfig.me/ip','https://icanhazip.com'):
+            r=subprocess.run(['curl','-s','-m','10','--socks5-hostname','127.0.0.1:%d'%it['port'],url], capture_output=True, text=True, timeout=15)
+            ip=r.stdout.strip()
+            if ip: break
+        return [it['key'], ip==it['expected'], ip, it['label'], it['expected']]
+    except Exception as e:
+        return [it['key'],False,str(e),it['label'],it['expected']]
+    finally:
+        try: proc.terminate(); proc.wait(5)
+        except Exception:
+            try: proc.kill()
+            except Exception: pass
+        try: os.unlink(path)
+        except Exception: pass
+def one2(it):
+    row=one(it)
+    for _ in range(2):
+        if row[1]:
+            return row
+        time.sleep(2)
+        row=one(it)
+    return row
+with ThreadPoolExecutor(max_workers=4) as ex:
+    out=list(ex.map(one2, items))
+print(json.dumps(out, ensure_ascii=False))
+'''
+    try:
+        r = _ssh(["python3", "-", payload], input=remote, timeout=180)
+        rows = json.loads(r.stdout.strip() or "[]") if r.returncode == 0 else []
+    except Exception as exc:
+        return {k: False for k, *_ in ru}, ["выход RU UDP: %s" % exc]
     state = {}
     problems = []
     got = {row[0]: row for row in rows}
@@ -759,6 +717,35 @@ def gather():
     if not state["disk"]:
         problems.append("диск: свободно %.1f%%" % free_pct)
 
+    cores = os.cpu_count() or 1
+    load1 = 0.0
+    mem = {}
+    mem_avail_pct = 100.0
+    conns = 0
+    backend_conns = 0
+    try:
+        load1 = float(open("/proc/loadavg").read().split()[0])
+        for line in open("/proc/meminfo"):
+            parts = line.split(":")
+            if len(parts) == 2:
+                mem[parts[0].strip()] = int(parts[1].split()[0])
+        mem_avail_pct = mem.get("MemAvailable", 0) * 100.0 / (mem.get("MemTotal", 0) or 1)
+        _, out = _run(["sh", "-c", "ss -Htan state established | wc -l"])
+        conns = int(out or 0)
+        _, out = _run(["sh", "-c", "ss -Htan state established '( sport = :%d )' | wc -l" % BACKEND_PORT])
+        backend_conns = int(out or 0)
+    except Exception:
+        pass
+    state["de:load"] = load1 <= cores * LOAD_MAX_FACTOR
+    if not state["de:load"]:
+        problems.append("DE нагрузка: %.1f" % load1)
+    state["de:mem"] = mem_avail_pct >= MEM_MIN_FREE_PCT
+    if not state["de:mem"]:
+        problems.append("DE память: свободно %.0f%%" % mem_avail_pct)
+    state["de:conns"] = conns <= CONN_MAX and backend_conns <= BACKEND_CONN_MAX
+    if not state["de:conns"]:
+        problems.append("DE соединения: %d (backend %d)" % (conns, backend_conns))
+
     lines = []
     if problems:
         lines.append("Проблемы:")
@@ -771,19 +758,14 @@ def gather():
     lines.append("Записей в подписке: %d" % sub_count)
 
     try:
-        load1 = open("/proc/loadavg").read().split()[0]
         up_sec = float(open("/proc/uptime").read().split()[0])
         days = int(up_sec // 86400)
         hours = int(up_sec % 86400 // 3600)
-        mem = {}
-        for line in open("/proc/meminfo"):
-            parts = line.split(":")
-            if len(parts) == 2:
-                mem[parts[0].strip()] = int(parts[1].split()[0])
         used_gb = (mem.get("MemTotal", 0) - mem.get("MemAvailable", 0)) / 1024 ** 2
         total_gb = mem.get("MemTotal", 0) / 1024 ** 2
-        lines.append("Нагрузка: %s, аптайм %d д %d ч" % (load1, days, hours))
+        lines.append("Нагрузка: %.2f, аптайм %d д %d ч" % (load1, days, hours))
         lines.append("Память: %.1f из %.1f ГБ" % (used_gb, total_gb))
+        lines.append("Соединений: %d (backend %d)" % (conns, backend_conns))
     except Exception:
         pass
 
@@ -865,6 +847,9 @@ def label_of(key):
         return "RU " + name
     if kind == "cert":
         return "сертификат TLS"
+    if kind == "de":
+        return {"load": "DE нагрузка", "mem": "DE память",
+                "conns": "DE соединения"}.get(name, "DE " + name)
     if kind == "exit":
         if name.startswith("wl_de:") or name.startswith("wl_ru:"):
             return "выход Обход глушилок - " + name.split(":", 1)[1]

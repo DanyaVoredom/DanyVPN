@@ -1,0 +1,7 @@
+[Unit]
+Description=ShiroAPI backend connection leak guard
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/shiroapi-guard

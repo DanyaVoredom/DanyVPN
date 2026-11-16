@@ -80,6 +80,7 @@ for name, src in FILE_SOURCES.items():
     try:
         shutil.copy2(src, dst)
         os.chmod(dst, 0o600)
+        os.utime(dst, None)
         created.append(dst)
     except Exception as e:
         failed.append("%s: %s" % (name, e))

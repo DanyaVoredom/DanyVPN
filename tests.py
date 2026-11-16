@@ -221,21 +221,21 @@ class MonitorTest(unittest.TestCase):
         got = {p[0]: (p[3], p[4]) for p in picks}
         self.assertEqual(len(picks), 22)
         self.assertEqual(got["exit:de_vless"], (de, "ru"))
-        self.assertEqual(got["exit:de_vmess"], (de, "de"))
-        self.assertEqual(got["exit:de_trojan"], (de, "de"))
-        self.assertEqual(got["exit:de_xhttp"], (de, "de"))
-        self.assertEqual(got["exit:de_reality"], (de, "de"))
+        self.assertEqual(got["exit:de_vmess"], (de, "ru"))
+        self.assertEqual(got["exit:de_trojan"], (de, "ru"))
+        self.assertEqual(got["exit:de_xhttp"], (de, "ru"))
+        self.assertEqual(got["exit:de_reality"], (de, "ru"))
         self.assertEqual(got["exit:de_hy2"], (de, "udp"))
         self.assertEqual(got["exit:de_tuic"], (de, "udp"))
         self.assertEqual(got["exit:ru_vless"], (ru, "ru"))
         self.assertEqual(got["exit:ru_vmess"], (ru, "ru"))
         self.assertEqual(got["exit:ru_trojan"], (ru, "ru"))
         self.assertEqual(got["exit:ru_xhttp"], (ru, "ru"))
-        self.assertEqual(got["exit:ru_reality"], (ru, "de"))
+        self.assertEqual(got["exit:ru_reality"], (ru, "ru"))
         self.assertEqual(got["exit:ru_hy2"], (ru, "udp"))
         self.assertEqual(got["exit:ru_tuic"], (ru, "udp"))
         for sni in links.WHITELIST_DE_SNIS:
-            self.assertEqual(got["exit:wl_de:%s" % sni], (de, "de"))
+            self.assertEqual(got["exit:wl_de:%s" % sni], (de, "ru"))
         for sni in links.WHITELIST_RU_SNIS:
             self.assertEqual(got["exit:wl_ru:%s" % sni], (ru, "ru"))
         labels = {p[0]: p[1] for p in picks}
