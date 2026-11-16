@@ -499,8 +499,9 @@ def one(it):
         for url in ('https://api.ipify.org','https://ifconfig.me/ip','https://icanhazip.com'):
             r=subprocess.run(['curl','-s','-m','10','--socks5-hostname','127.0.0.1:%d'%it['port'],url], capture_output=True, text=True, timeout=15)
             ip=r.stdout.strip()
-            if ip: break
-        return [it['key'], ip==it['expected'], ip, it['label'], it['expected']]
+            if ip==it['expected']:
+                return [it['key'], True, ip, it['label'], it['expected']]
+        return [it['key'], False, ip, it['label'], it['expected']]
     except Exception as e:
         return [it['key'],False,str(e),it['label'],it['expected']]
     finally:
@@ -590,8 +591,9 @@ def one(it):
         for url in ('https://api.ipify.org','https://ifconfig.me/ip','https://icanhazip.com'):
             r=subprocess.run(['curl','-s','-m','10','--socks5-hostname','127.0.0.1:%d'%it['port'],url], capture_output=True, text=True, timeout=15)
             ip=r.stdout.strip()
-            if ip: break
-        return [it['key'], ip==it['expected'], ip, it['label'], it['expected']]
+            if ip==it['expected']:
+                return [it['key'], True, ip, it['label'], it['expected']]
+        return [it['key'], False, ip, it['label'], it['expected']]
     except Exception as e:
         return [it['key'],False,str(e),it['label'],it['expected']]
     finally:
