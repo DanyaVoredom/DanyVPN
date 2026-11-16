@@ -1,0 +1,12 @@
+[Unit]
+Description=Socat TCP forward RU 4447 -> DE 10.10.10.2:2094 via GRE (Reality)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/socat TCP-LISTEN:4447,fork,reuseaddr,backlog=128,nodelay,keepalive,bind=0.0.0.0 TCP:10.10.10.2:2094
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

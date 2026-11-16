@@ -40,6 +40,10 @@ FILE_SOURCES = {
     "unit-danyvpn-subgen": "/etc/systemd/system/danyvpn-subgen.service",
     "unit-danyvpn-subgen-timer": "/etc/systemd/system/danyvpn-subgen.timer",
     "unit-web-env": "/etc/systemd/system/danyvpn-web.service.d/env.conf",
+    "unit-shiroapi-guard": "/etc/systemd/system/shiroapi-guard.service",
+    "unit-shiroapi-guard-timer": "/etc/systemd/system/shiroapi-guard.timer",
+    "unit-shiroapi-guard-script": "/usr/local/sbin/shiroapi-guard",
+    "monitor-alerts": "/opt/DanyVPN/data/monitor_alerts.json",
 }
 KEEP = 14
 

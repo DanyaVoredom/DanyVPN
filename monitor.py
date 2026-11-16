@@ -13,6 +13,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 XUI_DB = "/etc/x-ui/x-ui.db"
 STATE_FILE = "/opt/DanyVPN/data/monitor_state.json"
+ALERT_FILE = "/opt/DanyVPN/data/monitor_alerts.json"
+ALERT_STRIKES = 2
 SUB_MIN_ENTRIES = 3
 RU_HOST = "root@10.10.10.1"
 RU_KEY = "/root/.ssh/id_suicide"
@@ -804,20 +806,47 @@ def save_state(state):
     os.replace(tmp, STATE_FILE)
 
 
-def diff(prev, cur):
-    failed = []
+def load_alerts():
+    try:
+        with open(ALERT_FILE) as f:
+            data = json.load(f)
+        return {"strikes": data.get("strikes") or {},
+                "active": list(data.get("active") or [])}
+    except Exception:
+        return {"strikes": {}, "active": []}
+
+
+def save_alerts(alerts):
+    tmp = ALERT_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(alerts, f)
+    os.replace(tmp, ALERT_FILE)
+
+
+def alerts_update(alerts, state):
+    strikes = dict(alerts.get("strikes") or {})
+    active = set(alerts.get("active") or [])
+    problems = []
     recovered = []
-    for key, ok in cur.items():
-        was = prev.get(key)
-        if was is None:
-            if not ok:
-                failed.append(key)
-            continue
-        if was and not ok:
-            failed.append(key)
-        elif (not was) and ok:
-            recovered.append(key)
-    return failed, recovered
+    for key, ok in state.items():
+        if ok:
+            strikes.pop(key, None)
+            if key in active:
+                active.discard(key)
+                recovered.append(key)
+        else:
+            strikes[key] = min(ALERT_STRIKES, strikes.get(key, 0) + 1)
+            if strikes[key] >= ALERT_STRIKES and key not in active:
+                active.add(key)
+                problems.append(key)
+    for key in list(strikes):
+        if key not in state:
+            strikes.pop(key, None)
+    for key in list(active):
+        if key not in state:
+            active.discard(key)
+    return ({"strikes": strikes, "active": sorted(active)},
+            problems, recovered)
 
 
 def label_of(key):

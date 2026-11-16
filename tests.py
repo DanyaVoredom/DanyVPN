@@ -122,26 +122,59 @@ class MonitorTest(unittest.TestCase):
         import monitor
         cls.monitor = monitor
 
-    def test_diff_transitions(self):
-        prev = {"svc:x-ui": True, "tcp:2088": True}
-        cur = {"svc:x-ui": False, "tcp:2088": True, "udp:2093": True}
-        failed, recovered = self.monitor.diff(prev, cur)
-        self.assertEqual(failed, ["svc:x-ui"])
+    def test_alerts_debounce(self):
+        alerts = {"strikes": {}, "active": []}
+        alerts, problems, recovered = self.monitor.alerts_update(
+            alerts, {"svc:x-ui": False, "tcp:2088": True})
+        self.assertEqual(problems, [])
         self.assertEqual(recovered, [])
-        failed, recovered = self.monitor.diff({"svc:x-ui": False}, {"svc:x-ui": True})
-        self.assertEqual(failed, [])
+        alerts, problems, recovered = self.monitor.alerts_update(
+            alerts, {"svc:x-ui": False, "tcp:2088": True})
+        self.assertEqual(problems, ["svc:x-ui"])
+        self.assertEqual(recovered, [])
+        alerts, problems, recovered = self.monitor.alerts_update(
+            alerts, {"svc:x-ui": False, "tcp:2088": True})
+        self.assertEqual(problems, [])
+        alerts, problems, recovered = self.monitor.alerts_update(
+            alerts, {"svc:x-ui": True, "tcp:2088": True})
+        self.assertEqual(problems, [])
         self.assertEqual(recovered, ["svc:x-ui"])
-
-    def test_diff_lost(self):
-        failed, recovered = self.monitor.diff(
-            {"svc:x-ui": True, "tcp:2088": True}, {"tcp:2088": True})
-        self.assertEqual(failed, [])
+        alerts, problems, recovered = self.monitor.alerts_update(
+            alerts, {"svc:x-ui": True, "tcp:2088": True})
         self.assertEqual(recovered, [])
 
-    def test_diff_first_run_flags_only_broken(self):
-        failed, recovered = self.monitor.diff({}, {"svc:x-ui": True, "svc:caddy": False})
-        self.assertEqual(failed, ["svc:caddy"])
+    def test_alerts_transient(self):
+        alerts = {"strikes": {}, "active": []}
+        alerts, problems, recovered = self.monitor.alerts_update(alerts, {"svc:x-ui": False})
+        self.assertEqual(problems, [])
+        alerts, problems, recovered = self.monitor.alerts_update(alerts, {"svc:x-ui": True})
+        self.assertEqual(problems, [])
         self.assertEqual(recovered, [])
+        self.assertEqual(alerts["strikes"], {})
+        self.assertEqual(alerts["active"], [])
+
+    def test_alerts_lost_key(self):
+        alerts = {"strikes": {"svc:x-ui": 1, "tcp:2088": 3}, "active": ["tcp:2088"]}
+        alerts, problems, recovered = self.monitor.alerts_update(alerts, {"svc:caddy": True})
+        self.assertEqual(problems, [])
+        self.assertEqual(recovered, [])
+        self.assertEqual(alerts["strikes"], {})
+        self.assertEqual(alerts["active"], [])
+
+    def test_alerts_roundtrip(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            old = self.monitor.ALERT_FILE
+            self.monitor.ALERT_FILE = os.path.join(d, "alerts.json")
+            try:
+                self.assertEqual(self.monitor.load_alerts(),
+                                 {"strikes": {}, "active": []})
+                alerts = {"strikes": {"svc:x-ui": 1}, "active": ["tcp:2088"]}
+                self.monitor.save_alerts(alerts)
+                self.assertEqual(self.monitor.load_alerts(), alerts)
+            finally:
+                self.monitor.ALERT_FILE = old
 
     def test_labels(self):
         self.assertEqual(self.monitor.label_of("svc:x-ui"), "сервис панель x-ui")

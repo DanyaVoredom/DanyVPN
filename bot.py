@@ -697,9 +697,14 @@ async def pre_checkout(q: PreCheckoutQuery):
 
 
 async def _notify_admins(text):
+    sent = False
     for admin in config.ADMIN_IDS:
-        with contextlib.suppress(Exception):
+        try:
             await bot.send_message(admin, text)
+            sent = True
+        except Exception as e:
+            logger.warning("admin notification: %s", e)
+    return sent
 
 
 async def _fail_payment(payer, sp, reason):
@@ -883,11 +888,13 @@ async def crypto_loop():
 
 
 async def monitor_loop():
-    prev = monitor.load_state()
-    if not prev:
+    alerts = monitor.load_alerts()
+    if not monitor.load_state():
         state, _ = await asyncio.to_thread(monitor.gather)
         monitor.save_state(state)
-        prev = state
+        alerts, _, _ = monitor.alerts_update(alerts, state)
+        monitor.save_alerts(alerts)
+        await asyncio.sleep(300)
     last_cleanup = 0.0
     while True:
         try:
@@ -898,7 +905,7 @@ async def monitor_loop():
                 if deleted:
                     logger.info("sub_hits cleaned: %d", deleted)
             state, _ = await asyncio.to_thread(monitor.gather)
-            failed, recovered = monitor.diff(prev, state)
+            alerts, failed, recovered = monitor.alerts_update(alerts, state)
             if failed or recovered:
                 lines = []
                 if failed:
@@ -906,10 +913,15 @@ async def monitor_loop():
                 if recovered:
                     lines.append("Восстановлено:\n" + "\n".join(monitor.label_of(k) for k in recovered))
                 text = "DanyVPN\n\n" + "\n\n".join(lines)
-                await _notify_admins(text)
+                sent = await _notify_admins(text)
+                if not sent:
+                    active = set(alerts["active"])
+                    active.difference_update(failed)
+                    active.update(recovered)
+                    alerts["active"] = sorted(active)
                 logger.warning("monitor: %s", text.replace("\n", " | ")[:400])
+            monitor.save_alerts(alerts)
             monitor.save_state(state)
-            prev = state
         except Exception as e:
             logger.warning("monitor loop: %s", e)
         await asyncio.sleep(300)

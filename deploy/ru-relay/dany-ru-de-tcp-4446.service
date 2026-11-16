@@ -1,0 +1,12 @@
+[Unit]
+Description=Socat TCP forward RU 4446 -> DE 10.10.10.2:443 via GRE (Caddy)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/socat TCP-LISTEN:4446,fork,reuseaddr,backlog=128,nodelay,keepalive,bind=0.0.0.0 TCP:10.10.10.2:443
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
