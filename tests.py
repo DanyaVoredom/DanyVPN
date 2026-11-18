@@ -988,6 +988,191 @@ class HappTest(unittest.TestCase):
         self.assertEqual(happ.subscription(["vless://u@1.2.3.4:443?type=grpc"]), "")
 
 
+class ConnectionReliabilityTest(unittest.TestCase):
+    def test_happ_keeps_alpn_and_skips_broken_links(self):
+        import base64
+        import json
+        import happ
+
+        def vmess(port):
+            data = {"add": "example.org", "id": "client", "port": port, "net": "ws",
+                    "tls": "tls", "alpn": "http/1.1", "ps": "vm"}
+            return "vmess://" + base64.b64encode(json.dumps(data).encode()).decode()
+
+        docs = json.loads(happ.subscription([
+            "vless://user@one.example:65536?security=tls#invalid",
+            "trojan://key@two.example:0?type=ws#invalid",
+            "vmess://W10=",
+            vmess(65536),
+            "vless://user@one.example:443?type=xhttp&security=tls&alpn=h2#xh",
+            "trojan://key@two.example:443?type=ws&alpn=http%2F1.1#tr",
+            "vless://user@three.example?security=tls#default",
+            vmess(443),
+        ]))
+        self.assertEqual([d["remarks"] for d in docs], [happ.AUTO_NAME, "xh", "tr", "default", "vm"])
+        tls = [d["outbounds"][0]["streamSettings"]["tlsSettings"] for d in docs[1:]]
+        self.assertEqual([t.get("alpn") for t in tls], [["h2"], ["http/1.1"], None, ["http/1.1"]])
+        self.assertEqual(len(docs[0]["outbounds"]), 6)
+
+    def test_ru_checks_use_local_port_and_batched_status(self):
+        import subprocess
+        from unittest.mock import patch
+        import monitor
+        stdout = ("active\ninactive\nactive\nactive\n"
+                  "LISTEN 0 10 [::]:443 [::]:*\n"
+                  "LISTEN 0 10 127.0.0.1:9999 127.0.0.1:2101\n")
+        with patch.object(monitor, "_ssh", return_value=subprocess.CompletedProcess(
+                [], 0, stdout, "")) as ssh:
+            state, _ = monitor._ru_checks()
+        self.assertEqual(ssh.call_args.args[0][0].count("ss -ltnH"), 1)
+        self.assertTrue(state["ru:host"])
+        self.assertTrue(state["ru:tcp:443"])
+        self.assertFalse(state["ru:tcp:2101"])
+        self.assertFalse(state["ru:svc:sing-box"])
+
+    def test_exit_probe_uses_stdin_and_verified_timings(self):
+        import json
+        import subprocess
+        from unittest.mock import patch
+        import monitor
+        items = monitor._exit_probe_items([
+            ("exit:v", "tcp", "vless://test@%s:4443?type=ws" % monitor.IP_RU, monitor.IP_DE, "ru"),
+            ("exit:h", "udp", "hysteria2://test@%s:2097" % monitor.IP_RU, monitor.IP_DE, "udp"),
+        ])
+        self.assertEqual(len(items[0]["config"]["inbounds"]), 1)
+        self.assertEqual(items[1]["config"]["outbounds"][0]["server"], "10.10.10.2")
+        self.assertEqual([x["engine"] for x in items], ["xray", "sing-box"])
+        rows = {"exit:v": {"ip": monitor.IP_DE, "ms": 132}, "exit:h": {"ip": monitor.IP_RU}}
+        with patch.object(monitor, "_ssh", return_value=subprocess.CompletedProcess(
+                [], 0, json.dumps(rows), "")) as ssh:
+            state, problems, timings = monitor._probe_routes(items)
+        self.assertEqual(ssh.call_args.args, (["python3", "-"],))
+        compile(ssh.call_args.kwargs["input"], "<remote-probe>", "exec")
+        self.assertEqual(state, {"exit:probe": True, "exit:v": True, "exit:h": False})
+        self.assertEqual(len(problems), 1)
+        self.assertEqual(timings, {monitor.IP_DE: [132]})
+
+    def test_exit_probe_preserves_alerts_on_runner_failure(self):
+        import subprocess
+        from unittest.mock import patch
+        import monitor
+        with patch.object(monitor, "_ssh", side_effect=subprocess.TimeoutExpired("ssh", 11)):
+            state, _, _ = monitor._probe_routes([])
+        self.assertEqual(state, {"exit:probe": False})
+        alerts = {"strikes": {"exit:de_trojan": 2}, "active": ["exit:de_trojan"]}
+        current, failed, recovered = monitor.alerts_update(alerts, state)
+        self.assertEqual(current["active"], ["exit:de_trojan"])
+        self.assertFalse(failed or recovered)
+
+    def test_exit_probe_falls_back_after_invalid_ip_or_wrong_exit(self):
+        import subprocess
+        import time
+        from unittest.mock import Mock, patch
+        import exit_probe
+        proc = Mock()
+        proc.poll.return_value = None
+        replies = [subprocess.CompletedProcess([], 0, text, "") for text in (
+            "<html>rate limit</html>\n0.1", "192.0.2.1\n0.2", "192.0.2.2\n0.123")]
+        with patch.object(exit_probe.subprocess, "run", side_effect=replies) as curl:
+            row = exit_probe._check_ip(proc, 10000, "192.0.2.2", time.monotonic() + 22)
+        self.assertEqual(row, {"ip": "192.0.2.2", "ms": 123})
+        self.assertEqual(curl.call_count, 3)
+        self.assertTrue(all("--noproxy" in call.args[0] for call in curl.call_args_list))
+
+    def test_gather_reuses_fresh_results(self):
+        from unittest.mock import patch
+        import monitor
+        with (patch.object(monitor, "_GATHER_CACHE", None),
+              patch.object(monitor, "_gather", return_value=({"test": True}, "ok")) as gather):
+            state, _ = monitor.gather()
+            state["test"] = False
+            self.assertEqual(monitor.gather(), ({"test": True}, "ok"))
+            gather.assert_called_once()
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "requires POSIX shell")
+    def test_autoreload_retries_failed_health_check(self):
+        import subprocess
+        from pathlib import Path
+
+        script = Path(__file__).with_name("deploy") / "danyvpn-autoreload.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            git = root / "git"
+            git.write_text(
+                '#!/bin/sh\ncase "$*" in\n'
+                '  "rev-parse --abbrev-ref HEAD") echo prod ;;\n'
+                '  "rev-parse HEAD"|"rev-parse FETCH_HEAD") echo tested ;;\n'
+                'esac\n', encoding="utf-8",
+            )
+            systemctl = root / "systemctl"
+            systemctl.write_text(
+                '#!/bin/sh\nif [ "$1" = restart ]; then echo restart >> restarts; fi\n'
+                'if [ "$3" = danyvpn ]; then test -f bot-up; fi\n', encoding="utf-8",
+            )
+            git.chmod(0o755)
+            systemctl.chmod(0o755)
+            env = dict(os.environ, DANYVPN_DIR=tmp, PATH=tmp + os.pathsep + os.environ["PATH"])
+
+            def apply():
+                return subprocess.run(["sh", str(script)], env=env, capture_output=True, timeout=5)
+
+            stamp = root / "data/applied-prod"
+            self.assertNotEqual(apply().returncode, 0)
+            self.assertFalse(stamp.exists())
+            (root / "bot-up").touch()
+            self.assertEqual(apply().returncode, 0)
+            self.assertEqual(stamp.read_text().strip(), "tested")
+            self.assertEqual(apply().returncode, 0)
+            self.assertEqual((root / "restarts").read_text().splitlines(), ["restart", "restart"])
+
+    def test_backup_requires_databases_and_restores_local_snapshots(self):
+        import sqlite3
+        from contextlib import closing, redirect_stderr
+        from io import StringIO
+        from pathlib import Path
+        from unittest.mock import patch
+        import backup
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dbs = {name: str(root / (name + ".db")) for name in ("danyvpn", "xui")}
+            dest = root / "snapshots"
+            with (patch.multiple(backup, DEST=str(dest), SQLITE_SOURCES=dbs,
+                                 FILE_SOURCES={}, BACKUP_REMOTE=""),
+                  redirect_stderr(StringIO())):
+                self.assertEqual(backup.main(), 1)
+                self.assertEqual(list(dest.iterdir()), [])
+                for name, src in dbs.items():
+                    with closing(sqlite3.connect(src)) as connection, connection:
+                        connection.execute("create table source (name)")
+                        connection.execute("insert into source values (?)", (name,))
+                self.assertEqual(backup.main(), 0)
+            for path in dest.iterdir():
+                name = path.name.split("-", 1)[0]
+                with closing(sqlite3.connect(path)) as restored:
+                    self.assertEqual(restored.execute("pragma integrity_check").fetchone(), ("ok",))
+                    self.assertEqual(restored.execute("select name from source").fetchone(), (name,))
+            self.assertEqual(len(list(dest.iterdir())), 2)
+
+    def test_backup_stages_offsite_and_reports_retention_failure(self):
+        import subprocess
+        from pathlib import Path
+        from unittest.mock import patch
+        import backup
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            src = stage / "db.sqlite"
+            src.write_bytes(b"sample")
+            outcomes = [subprocess.CompletedProcess([], code, b"", b"test") for code in (0, 0, 1)]
+            with (patch.multiple(backup, BACKUP_REMOTE="user@test:/backup", BACKUP_SSH_KEY="",
+                                 BACKUP_GPG_RECIPIENT=""),
+                  patch.object(backup.subprocess, "run", side_effect=outcomes) as run):
+                with self.assertRaisesRegex(RuntimeError, "remote retention failed"):
+                    backup._offsite("test", [src], stage)
+                self.assertIn(".offsite-test.tar.gz.", run.call_args_list[0].args[0][-1])
+                self.assertIn("&& mv -f", run.call_args_list[1].args[0][-1])
+                self.assertTrue(all(call.kwargs["timeout"] > 0 for call in run.call_args_list))
+
+
 class DbTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

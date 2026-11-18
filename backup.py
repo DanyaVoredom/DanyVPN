@@ -1,4 +1,3 @@
-import glob
 import os
 import re
 import shlex
@@ -7,7 +6,10 @@ import sqlite3
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
+from contextlib import closing
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -47,117 +49,116 @@ FILE_SOURCES = {
 }
 KEEP = 14
 
-os.makedirs(DEST, exist_ok=True)
-ts = time.strftime("%Y%m%d-%H%M%S")
 
-failed = []
-created = []
-for name, src in SQLITE_SOURCES.items():
-    if not os.path.exists(src):
-        continue
-    dst = os.path.join(DEST, "%s-%s.db" % (name, ts))
-    con = b = None
+def _sqlite_copy(src, dst):
+    deadline = time.monotonic() + 30
+
+    def progress(*_):
+        if time.monotonic() >= deadline:
+            raise TimeoutError("sqlite backup timed out")
+
+    with closing(sqlite3.connect(Path(src).as_uri() + "?mode=ro", uri=True)) as db:
+        with closing(sqlite3.connect(dst)) as snapshot:
+            db.backup(snapshot, pages=128, progress=progress)
+
+
+def _checked(args, action, timeout):
     try:
-        con = sqlite3.connect(src)
-        b = sqlite3.connect(dst)
-        with b:
-            con.backup(b)
-        os.chmod(dst, 0o600)
-        created.append(dst)
-    except Exception as e:
-        failed.append("%s: %s" % (name, e))
-        if os.path.exists(dst):
-            try:
-                os.remove(dst)
-            except OSError:
-                pass
-    finally:
-        if b:
-            b.close()
-        if con:
-            con.close()
+        result = subprocess.run(args, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("%s timed out" % action) from exc
+    if result.returncode:
+        raise RuntimeError("%s failed: %s" % (action, result.stderr.decode(errors="replace")[:200]))
 
-for name, src in FILE_SOURCES.items():
-    if not os.path.exists(src):
-        continue
-    dst = os.path.join(DEST, "%s-%s%s" % (name, ts, os.path.splitext(src)[1]))
-    try:
-        shutil.copy2(src, dst)
-        os.chmod(dst, 0o600)
-        os.utime(dst, None)
-        created.append(dst)
-    except Exception as e:
-        failed.append("%s: %s" % (name, e))
-        if os.path.exists(dst):
-            try:
-                os.remove(dst)
-            except OSError:
-                pass
 
-for name in list(SQLITE_SOURCES) + list(FILE_SOURCES):
-    prefix = os.path.join(DEST, name + "-")
-    files = []
-    for path in glob.glob(prefix + "*"):
-        if re.match(r"^\d{8}-\d{6}", os.path.basename(path)[len(name) + 1:]):
-            files.append(path)
-    files.sort(key=os.path.getmtime, reverse=True)
-    for f in files[KEEP:]:
-        os.remove(f)
-
-if BACKUP_REMOTE and created:
-    archive = os.path.join(DEST, "offsite-%s.tar.gz" % ts)
-    try:
-        with tarfile.open(archive, "w:gz") as tar:
-            for path in created:
-                tar.add(path, arcname=os.path.basename(path))
-        if BACKUP_GPG_RECIPIENT:
-            encrypted = archive + ".gpg"
-            r = subprocess.run(
-                ["gpg", "--batch", "--yes", "--trust-model", "always",
-                 "--recipient", BACKUP_GPG_RECIPIENT, "--output", encrypted,
-                 "--encrypt", archive],
-                capture_output=True,
-            )
-            if r.returncode:
-                raise RuntimeError(r.stderr.decode(errors="replace")[:200])
-            os.remove(archive)
-            archive = encrypted
-        host, remote_dir = BACKUP_REMOTE.split(":", 1)
-        ssh_opts = ["-o", "BatchMode=yes"]
-        if BACKUP_SSH_KEY:
-            ssh_opts += ["-i", BACKUP_SSH_KEY]
-        r = subprocess.run(
-            ["scp", "-q"] + ssh_opts + [archive, "%s:%s/" % (host, remote_dir.rstrip("/"))],
-            capture_output=True,
+def _offsite(ts, files, stage):
+    host, remote_dir = BACKUP_REMOTE.split(":", 1)
+    remote_dir = remote_dir.rstrip("/") or "/"
+    archive = stage / ("offsite-%s.tar.gz" % ts)
+    with tarfile.open(archive, "w:gz") as tar:
+        for path in files:
+            tar.add(path, arcname=path.name)
+    if BACKUP_GPG_RECIPIENT:
+        encrypted = archive.with_suffix(".gz.gpg")
+        _checked(
+            ["gpg", "--batch", "--yes", "--trust-model", "always",
+             "--recipient", BACKUP_GPG_RECIPIENT, "--output", str(encrypted),
+             "--encrypt", str(archive)], "gpg", 60,
         )
-        if r.returncode:
-            raise RuntimeError(r.stderr.decode(errors="replace")[:200])
-        remote_path = remote_dir.rstrip("/") + "/" + os.path.basename(archive)
-        r = subprocess.run(
-            ["ssh"] + ssh_opts + [host, "chmod 600 %s" % shlex.quote(remote_path)],
-            capture_output=True,
-        )
-        if r.returncode:
-            raise RuntimeError(r.stderr.decode(errors="replace")[:200])
-        subprocess.run(
-            ["ssh"] + ssh_opts + [
-                host,
-                "find %s -maxdepth 1 -name 'offsite-*' -type f -mtime +%d -delete"
-                % (shlex.quote(remote_dir.rstrip("/")), KEEP),
-            ],
-            capture_output=True,
-        )
-        os.remove(archive)
-    except Exception as e:
-        failed.append("offsite: %s" % e)
-
-for path in glob.glob(os.path.join(DEST, "offsite-*")):
+        archive.unlink()
+        archive = encrypted
+    archive.chmod(0o600)
+    ssh_opts = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+                "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2"]
+    if BACKUP_SSH_KEY:
+        ssh_opts += ["-i", BACKUP_SSH_KEY]
+    remote_path = "%s/%s" % (remote_dir.rstrip("/"), archive.name)
+    pending = "%s/.%s.%s" % (remote_dir.rstrip("/"), archive.name, stage.name)
     try:
-        if os.path.getmtime(path) < time.time() - KEEP * 86400:
-            os.remove(path)
-    except OSError:
-        pass
+        _checked(["scp", "-q", *ssh_opts, "--", str(archive), "%s:%s" % (host, pending)], "scp", 90)
+        _checked(
+            ["ssh", *ssh_opts, "--", host, "chmod 600 %s && mv -f -- %s %s" %
+             (shlex.quote(pending), shlex.quote(pending), shlex.quote(remote_path))],
+            "publish", 30,
+        )
+    except (OSError, RuntimeError):
+        try:
+            _checked(["ssh", *ssh_opts, "--", host, "rm -f -- " + shlex.quote(pending)],
+                     "cleanup", 15)
+        except (OSError, RuntimeError):
+            pass
+        raise
+    _checked(
+        ["ssh", *ssh_opts, "--", host,
+         "find %s -maxdepth 1 -name 'offsite-*' -type f -mtime +%d -delete" %
+         (shlex.quote(remote_dir), KEEP)],
+        "remote retention", 30,
+    )
 
-if failed:
-    print("backup failed: " + "; ".join(failed), file=sys.stderr)
-    raise SystemExit(1)
+
+def _prune(dest):
+    for name in list(SQLITE_SOURCES) + list(FILE_SOURCES):
+        files = [p for p in dest.glob(name + "-*")
+                 if re.match(r"^\d{8}-\d{6}", p.name[len(name) + 1:])]
+        files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        for path in files[KEEP:]:
+            path.unlink()
+    for path in dest.glob("offsite-*"):
+        if path.is_file() and path.stat().st_mtime < time.time() - KEEP * 86400:
+            path.unlink()
+
+
+def main():
+    dest = Path(DEST)
+    ts = time.strftime("%Y%m%d-%H%M%S")
+    try:
+        dest.mkdir(mode=0o700, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".backup-", dir=dest) as directory:
+            stage = Path(directory)
+            files = []
+            for name, src in SQLITE_SOURCES.items():
+                dst = stage / ("%s-%s.db" % (name, ts))
+                _sqlite_copy(src, dst)
+                files.append(dst)
+            for name, src in FILE_SOURCES.items():
+                if Path(src).is_file():
+                    dst = stage / ("%s-%s%s" % (name, ts, Path(src).suffix))
+                    shutil.copyfile(src, dst)
+                    files.append(dst)
+            local = []
+            for path in files:
+                path.chmod(0o600)
+                target = dest / path.name
+                path.replace(target)
+                local.append(target)
+            _prune(dest)
+            if BACKUP_REMOTE:
+                _offsite(ts, local, stage)
+    except (OSError, ValueError, sqlite3.Error, RuntimeError) as exc:
+        print("backup failed: %s" % exc, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

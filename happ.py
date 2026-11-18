@@ -38,10 +38,27 @@ def _ws(stream, query):
 
 
 def _tls(query, host):
-    return {
+    opts = {
         "serverName": query.get("sni") or query.get("host") or host,
         "fingerprint": query.get("fp") or "chrome",
     }
+    alpn = query.get("alpn")
+    if isinstance(alpn, str):
+        protocols = [value.strip() for value in alpn.split(",") if value.strip()]
+        if protocols:
+            opts["alpn"] = protocols
+    return opts
+
+
+def _port(value):
+    if value is None or value == "":
+        return 443
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise ValueError("invalid port")
+    port = int(value)
+    if not 1 <= port <= 65535:
+        raise ValueError("invalid port")
+    return port
 
 
 def _vless(link):
@@ -80,7 +97,7 @@ def _vless(link):
         stream["security"] = "none"
     settings = {
         "address": u.hostname,
-        "port": u.port or 443,
+        "port": _port(u.port),
         "id": urllib.parse.unquote(u.username or ""),
         "encryption": encryption,
         "level": 8,
@@ -99,18 +116,20 @@ def _vmess(link):
     body = link[8:].split("#", 1)[0]
     try:
         data = json.loads(base64.b64decode(body + "=" * (-len(body) % 4)).decode("utf-8", "replace"))
-    except Exception:
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
         return None
     host = str(data.get("add") or "")
     uid = str(data.get("id") or "")
     if not host or not uid:
         return None
-    network = (data.get("net") or "tcp").lower()
+    network = str(data.get("net") or "tcp").lower()
     if network not in ("tcp", "ws"):
         return None
     try:
-        port = int(data.get("port") or 443)
-    except (TypeError, ValueError):
+        port = _port(data.get("port"))
+    except ValueError:
         return None
     stream = {}
     if network == "ws":
@@ -123,12 +142,9 @@ def _vmess(link):
         _ws(stream, query)
     else:
         stream["network"] = "tcp"
-    if (data.get("tls") or "").lower() == "tls":
+    if str(data.get("tls") or "").lower() == "tls":
         stream["security"] = "tls"
-        stream["tlsSettings"] = {
-            "serverName": data.get("sni") or data.get("host") or host,
-            "fingerprint": data.get("fp") or "chrome",
-        }
+        stream["tlsSettings"] = _tls(data, host)
     else:
         stream["security"] = "none"
     return {
@@ -164,7 +180,7 @@ def _trojan(link):
         "settings": {
             "servers": [{
                 "address": u.hostname,
-                "port": u.port or 443,
+                "port": _port(u.port),
                 "password": urllib.parse.unquote(u.username or ""),
                 "level": 8,
             }]
@@ -199,7 +215,7 @@ def _hysteria(link):
         "settings": {
             "version": 2,
             "address": u.hostname,
-            "port": u.port or 443,
+            "port": _port(u.port),
         },
         "streamSettings": stream,
     }
@@ -222,6 +238,17 @@ def _address(proxy):
     if servers and servers[0].get("address"):
         return servers[0]["address"]
     return ""
+
+
+def convert(link):
+    for prefix, func in CONVERTERS:
+        if link.startswith(prefix):
+            try:
+                proxy = func(link)
+            except ValueError:
+                return None
+            return proxy if proxy and _address(proxy) else None
+    return None
 
 
 def _remark(link, proxy):
@@ -316,24 +343,20 @@ def subscription(links):
     names = set()
     configs = []
     for link in links:
-        for prefix, func in CONVERTERS:
-            if not link.startswith(prefix):
-                continue
-            proxy = func(link)
-            if not proxy or not _address(proxy):
-                continue
-            remark = _remark(link, proxy)
-            while remark in names:
-                remark = remark + "\u200b"
-            names.add(remark)
-            config = _base(
-                remark,
-                [proxy, DIRECT, BLOCK],
-                [{"type": "field", "network": "tcp,udp", "outboundTag": "proxy"}],
-            )
-            items.append((remark, proxy))
-            configs.append(config)
-            break
+        proxy = convert(link)
+        if not proxy:
+            continue
+        remark = _remark(link, proxy)
+        while remark in names:
+            remark = remark + "\u200b"
+        names.add(remark)
+        config = _base(
+            remark,
+            [proxy, DIRECT, BLOCK],
+            [{"type": "field", "network": "tcp,udp", "outboundTag": "proxy"}],
+        )
+        items.append((remark, proxy))
+        configs.append(config)
     if not items:
         return ""
     all_proxies = [proxy for _, proxy in items]
