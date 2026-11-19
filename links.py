@@ -78,6 +78,8 @@ LABELS = {
     2106: "\U0001F1E9\U0001F1EA XHTTP",
 }
 MAIN_ORDER = [2094, 2106, 2053, 2088, 2092, 2097, 2096]
+ADBLOCK_SUFFIX = " - \u0411\u0435\u0437 \u0440\u0435\u043a\u043b\u0430\u043c\u044b"
+DE_HY2_ADBLOCK_LABEL = LABELS[2097] + ADBLOCK_SUFFIX
 
 
 def load_enc():
@@ -374,6 +376,11 @@ def own_links(inbounds, enc, uuid, flow="", allow=None):
     de = de_via_ru_links(inbounds, enc, uuid, flow=flow, allow=allow)
     ru_reality = _ru_reality_link(uuid, ru)
     out = list(de)
+    de_hy2 = next((link for link in de
+                   if link.startswith("hysteria2://")
+                   and "@%s:2097?" % RU_HOST in link), None)
+    if de_hy2:
+        out.insert(de.index(de_hy2) + 1, _retag(de_hy2, DE_HY2_ADBLOCK_LABEL))
     out.extend(ru_reality)
     out.extend(_ru_xhttp_link(uuid, ru))
     out.extend(_ru_links(uuid, ru))

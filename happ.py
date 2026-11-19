@@ -2,12 +2,16 @@ import base64
 import json
 import urllib.parse
 
-from links import WHITELIST_LABEL
+from links import ADBLOCK_SUFFIX, WHITELIST_LABEL
 
 AUTO_NAME = "\u0410\u0432\u0442\u043e - \u0412\u0441\u0435"
 AUTO_RU = "\u0410\u0432\u0442\u043e - \u0420\u043e\u0441\u0441\u0438\u044f"
 AUTO_DE = "\u0410\u0432\u0442\u043e - \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"
 WL_AUTO = "\u0410\u0432\u0442\u043e - \u041e\u0431\u0445\u043e\u0434 \u0433\u043b\u0443\u0448\u0438\u043b\u043e\u043a"
+ADBLOCK_AUTO = "\u0410\u0432\u0442\u043e - \u0411\u0435\u0437 \u0440\u0435\u043a\u043b\u0430\u043c\u044b"
+ADBLOCK_DOH = "https://dns.adguard-dns.com/dns-query"
+ADBLOCK_DNS_HOST = "dns.adguard-dns.com"
+ADBLOCK_DNS_IPS = ["94.140.14.14", "94.140.15.15"]
 TEST_URL = "https://www.gstatic.com/generate_204"
 RU_FLAG = "\U0001F1F7\U0001F1FA"
 DE_FLAG = "\U0001F1E9\U0001F1EA"
@@ -264,15 +268,28 @@ def _remark(link, proxy):
     return _label(link) or "%s:%d" % (_address(proxy), proxy["settings"].get("port") or 443)
 
 
-def _base(remark, outbounds, rules):
+def _base(remark, outbounds, rules, adblock=False):
+    dns = {
+        "tag": "dns_out",
+        "queryStrategy": "UseIP",
+        "servers": [{"address": "8.8.8.8", "skipFallback": False}],
+    }
+    outbounds = list(outbounds)
+    rules = list(rules)
+    if adblock:
+        dns["hosts"] = {ADBLOCK_DNS_HOST: ADBLOCK_DNS_IPS}
+        dns["servers"] = [{"address": ADBLOCK_DOH, "skipFallback": False}]
+        outbounds.append({"tag": "dns-out", "protocol": "dns", "settings": {}})
+        rules.insert(0, {
+            "type": "field",
+            "network": "tcp,udp",
+            "port": "53",
+            "outboundTag": "dns-out",
+        })
     return {
         "remarks": remark,
         "log": {"loglevel": "warning"},
-        "dns": {
-            "tag": "dns_out",
-            "queryStrategy": "UseIP",
-            "servers": [{"address": "8.8.8.8", "skipFallback": False}],
-        },
+        "dns": dns,
         "inbounds": [
             {
                 "listen": "127.0.0.1",
@@ -310,14 +327,14 @@ def _base(remark, outbounds, rules):
     }
 
 
-def _auto(proxies, name=AUTO_NAME):
+def _auto(proxies, name=AUTO_NAME, adblock=False):
     members = []
     for index, proxy in enumerate(proxies, 1):
         member = dict(proxy)
         member["tag"] = "bal-%d" % index
         members.append(member)
     rules = [{"type": "field", "network": "tcp,udp", "balancerTag": "balancer"}]
-    config = _base(name, members + [DIRECT, BLOCK], rules)
+    config = _base(name, members + [DIRECT, BLOCK], rules, adblock=adblock)
     config["routing"]["balancers"] = [{
         "tag": "balancer",
         "selector": ["bal-"],
@@ -354,17 +371,20 @@ def subscription(links):
             remark,
             [proxy, DIRECT, BLOCK],
             [{"type": "field", "network": "tcp,udp", "outboundTag": "proxy"}],
+            adblock=remark.endswith(ADBLOCK_SUFFIX),
         )
         items.append((remark, proxy))
         configs.append(config)
     if not items:
         return ""
-    all_proxies = [proxy for _, proxy in items]
-    ru_proxies = [proxy for remark, proxy in items
+    standard_items = [(remark, proxy) for remark, proxy in items
+                      if not remark.endswith(ADBLOCK_SUFFIX)]
+    all_proxies = [proxy for _, proxy in standard_items]
+    ru_proxies = [proxy for remark, proxy in standard_items
                   if remark.startswith(RU_FLAG)
                   or (remark.startswith(WHITELIST_LABEL)
                       and (proxy["settings"].get("port") or 0) == WL_RU_PORT)]
-    de_proxies = [proxy for remark, proxy in items
+    de_proxies = [proxy for remark, proxy in standard_items
                   if remark.startswith(DE_FLAG)
                   or (remark.startswith(WHITELIST_LABEL)
                       and (proxy["settings"].get("port") or 0) == WL_DE_PORT)]
@@ -377,4 +397,5 @@ def subscription(links):
                   if remark.startswith(WHITELIST_LABEL)]
     if wl_proxies:
         autos.append(_auto(wl_proxies, name=WL_AUTO))
+    autos.append(_auto(all_proxies, name=ADBLOCK_AUTO, adblock=True))
     return json.dumps(autos + configs, indent=2, ensure_ascii=False) + "\n"

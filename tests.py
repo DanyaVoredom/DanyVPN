@@ -508,6 +508,7 @@ class LinksTest(unittest.TestCase):
             (de + "VLESS", "vless", ru_host, 4443),
             (de + "Trojan", "trojan", ru_host, 4445),
             (de + "Hysteria2", "hysteria2", ru_host, 2097),
+            (self.links.DE_HY2_ADBLOCK_LABEL, "hysteria2", ru_host, 2097),
             (de + "TUIC", "tuic", ru_host, 2096),
             (ru + "Reality", "vless", ru_host, 2102),
             (ru + "XHTTP", "vless", ru_host, 443),
@@ -540,7 +541,8 @@ class LinksTest(unittest.TestCase):
             [doc["remarks"] for doc in docs],
             ["\u0410\u0432\u0442\u043e - \u0412\u0441\u0435", "\u0410\u0432\u0442\u043e - \u0420\u043e\u0441\u0441\u0438\u044f",
              "\u0410\u0432\u0442\u043e - \u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f",
-             "\u0410\u0432\u0442\u043e - \u041e\u0431\u0445\u043e\u0434 \u0433\u043b\u0443\u0448\u0438\u043b\u043e\u043a"] + profile_names,
+             "\u0410\u0432\u0442\u043e - \u041e\u0431\u0445\u043e\u0434 \u0433\u043b\u0443\u0448\u0438\u043b\u043e\u043a",
+             happ.ADBLOCK_AUTO] + profile_names,
         )
         self.assertEqual(docs[0]["routing"]["balancers"][0]["strategy"]["type"], "leastPing")
 
@@ -574,7 +576,7 @@ class LinksTest(unittest.TestCase):
         self.assertIn("flow=%s" % urllib.parse.quote(flow, safe=""), reality_link)
         n_de = len(self.links.WHITELIST_DE_SNIS)
         self.assertEqual(self.links.own_links(inbounds, enc, "uuid-1", allow=set()),
-                         out[7:14] + out[14 + n_de:])
+                         out[8:15] + out[15 + n_de:])
 
     def test_own_links_respect_allow(self):
         import base64
@@ -953,7 +955,67 @@ class HappTest(unittest.TestCase):
         self.assertEqual(doc["routing"]["balancers"][0]["strategy"]["type"], "leastPing")
         self.assertIn("burstObservatory", doc)
         self.assertEqual(len(doc["outbounds"]) - 2, 5)
-        self.assertEqual(docs[1]["routing"]["rules"][0]["outboundTag"], "proxy")
+        self.assertEqual(docs[2]["routing"]["rules"][0]["outboundTag"], "proxy")
+
+    def test_happ_adblock_profile_routes_dns_through_adguard(self):
+        import json
+        import happ
+
+        link = ("vless://u@1.2.3.4:443?encryption=none&security=tls"
+                "&type=ws&path=%2Fx&host=a.b&sni=a.b#Node")
+        docs = json.loads(happ.subscription([link]))
+        self.assertEqual(docs[1]["remarks"], happ.ADBLOCK_AUTO)
+        self.assertEqual(
+            docs[1]["dns"]["servers"],
+            [{"address": happ.ADBLOCK_DOH, "skipFallback": False}],
+        )
+        self.assertEqual(
+            docs[1]["dns"]["hosts"][happ.ADBLOCK_DNS_HOST],
+            happ.ADBLOCK_DNS_IPS,
+        )
+        self.assertIn(
+            {"tag": "dns-out", "protocol": "dns", "settings": {}},
+            docs[1]["outbounds"],
+        )
+        self.assertEqual(
+            docs[1]["routing"]["rules"][:2],
+            [
+                {
+                    "type": "field",
+                    "network": "tcp,udp",
+                    "port": "53",
+                    "outboundTag": "dns-out",
+                },
+                {"type": "field", "network": "tcp,udp", "balancerTag": "balancer"},
+            ],
+        )
+        self.assertEqual(docs[0]["dns"]["servers"][0]["address"], "8.8.8.8")
+
+    def test_hysteria_adblock_link_is_a_separate_filtered_profile(self):
+        import json
+        import urllib.parse
+        import happ
+        import links
+
+        server = "hysteria2://password@185.105.117.230:2097/?sni=game.example"
+        standard = server + "#" + urllib.parse.quote(links.LABELS[2097])
+        filtered = server + "#" + urllib.parse.quote(links.DE_HY2_ADBLOCK_LABEL)
+        docs = json.loads(happ.subscription([standard, filtered]))
+        standard_doc = next(
+            doc for doc in docs if doc["remarks"] == links.LABELS[2097]
+        )
+        filtered_doc = next(
+            doc for doc in docs if doc["remarks"] == links.DE_HY2_ADBLOCK_LABEL
+        )
+        self.assertEqual(standard_doc["dns"]["servers"][0]["address"], "8.8.8.8")
+        self.assertEqual(
+            filtered_doc["dns"]["servers"],
+            [{"address": happ.ADBLOCK_DOH, "skipFallback": False}],
+        )
+        self.assertEqual(
+            filtered_doc["routing"]["rules"][0]["outboundTag"],
+            "dns-out",
+        )
 
     def test_xhttp(self):
         import happ
@@ -1009,8 +1071,11 @@ class ConnectionReliabilityTest(unittest.TestCase):
             "vless://user@three.example?security=tls#default",
             vmess(443),
         ]))
-        self.assertEqual([d["remarks"] for d in docs], [happ.AUTO_NAME, "xh", "tr", "default", "vm"])
-        tls = [d["outbounds"][0]["streamSettings"]["tlsSettings"] for d in docs[1:]]
+        self.assertEqual(
+            [d["remarks"] for d in docs],
+            [happ.AUTO_NAME, happ.ADBLOCK_AUTO, "xh", "tr", "default", "vm"],
+        )
+        tls = [d["outbounds"][0]["streamSettings"]["tlsSettings"] for d in docs[2:]]
         self.assertEqual([t.get("alpn") for t in tls], [["h2"], ["http/1.1"], None, ["http/1.1"]])
         self.assertEqual(len(docs[0]["outbounds"]), 6)
 
