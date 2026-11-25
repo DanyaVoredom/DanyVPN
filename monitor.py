@@ -62,6 +62,7 @@ SERVICES = {
     "ssh": "SSH",
     "fail2ban": "fail2ban",
     "tor@default": "Tor",
+    "shiroapi-guard.timer": "защита ShiroAPI от утечки соединений",
 }
 
 CONTAINERS = {
@@ -107,9 +108,10 @@ HTTP_CHECKS = {
 DISK_MIN_FREE_PCT = 10
 MEM_MIN_FREE_PCT = 10
 LOAD_MAX_FACTOR = 6
-CONN_MAX = 5000
 BACKEND_PORT = 8000
-BACKEND_CONN_MAX = 2000
+BACKEND_CONN_MAX = 3000
+# ss reports both local socket endpoints; reserve 500 entries for other traffic.
+CONN_MAX = 2 * BACKEND_CONN_MAX + 500
 _GATHER_LOCK = threading.Lock()
 _GATHER_CACHE = None
 _GATHER_TTL = 10
@@ -143,6 +145,10 @@ def _ssh(args, input=None, timeout=30):
 def _service_ok(name):
     _, out = _run(["systemctl", "is-active", name])
     return out == "active"
+
+
+def _connections_ok(conns, backend_conns):
+    return conns <= CONN_MAX and backend_conns <= BACKEND_CONN_MAX
 
 
 def _container_ok(name):
@@ -628,7 +634,7 @@ def _gather():
     state["de:mem"] = mem_avail_pct >= MEM_MIN_FREE_PCT
     if not state["de:mem"]:
         problems.append("DE память: свободно %.0f%%" % mem_avail_pct)
-    state["de:conns"] = conns <= CONN_MAX and backend_conns <= BACKEND_CONN_MAX
+    state["de:conns"] = _connections_ok(conns, backend_conns)
     if not state["de:conns"]:
         problems.append("DE соединения: %d (backend %d)" % (conns, backend_conns))
 

@@ -178,6 +178,10 @@ class MonitorTest(unittest.TestCase):
 
     def test_labels(self):
         self.assertEqual(self.monitor.label_of("svc:x-ui"), "сервис панель x-ui")
+        self.assertEqual(
+            self.monitor.label_of("svc:shiroapi-guard.timer"),
+            "сервис защита ShiroAPI от утечки соединений",
+        )
         self.assertEqual(self.monitor.label_of("udp:2097"), "udp 2097 (Hysteria2)")
         self.assertEqual(self.monitor.label_of("cert:tls"), "сертификат TLS")
         self.assertEqual(self.monitor.label_of("exit:de_hy2"), "выход de_hy2")
@@ -192,6 +196,23 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(self.monitor.label_of("ru:svc:caddy"), "RU сервис Caddy RU")
         self.assertEqual(self.monitor.label_of("ru:tcp:2101"), "RU порт 2101 (вход RU)")
         self.assertEqual(self.monitor.label_of("disk"), "диск")
+
+    def test_connection_limits_match_shiroapi_guard(self):
+        import re
+
+        self.assertEqual(self.monitor.CONN_MAX, 2 * self.monitor.BACKEND_CONN_MAX + 500)
+        self.assertTrue(self.monitor._connections_ok(5663, 2714))
+        self.assertTrue(self.monitor._connections_ok(
+            self.monitor.CONN_MAX, self.monitor.BACKEND_CONN_MAX))
+        self.assertFalse(self.monitor._connections_ok(
+            self.monitor.CONN_MAX + 1, 0))
+        self.assertFalse(self.monitor._connections_ok(
+            self.monitor.CONN_MAX, self.monitor.BACKEND_CONN_MAX + 1))
+        with open(os.path.join(os.path.dirname(__file__),
+                               "deploy", "shiroapi-guard.sh")) as f:
+            match = re.search(r"^LIMIT=(\d+)$", f.read(), re.MULTILINE)
+        self.assertIsNotNone(match)
+        self.assertEqual(int(match.group(1)), self.monitor.BACKEND_CONN_MAX)
 
     def test_udp_listing(self):
         self.assertTrue(self.monitor._udp_ok(2097, "UNCONN 0 0 0.0.0.0:2097 0.0.0.0:*"))
