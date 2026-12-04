@@ -1,4 +1,3 @@
-import base64
 import json
 import os
 import shutil
@@ -23,9 +22,16 @@ SUB_MIN_ENTRIES = 3
 RU_HOST = "root@10.10.10.1"
 RU_KEY = "/root/.ssh/id_suicide"
 RU_KNOWN_HOSTS = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "deploy", "ru_known_hosts")
-SSH_CM = ["-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/danyvpn-mon-%C",
-          "-o", "ControlPersist=300"]
+    os.path.dirname(os.path.abspath(__file__)), "deploy", "ru_known_hosts"
+)
+SSH_CM = [
+    "-o",
+    "ControlMaster=auto",
+    "-o",
+    "ControlPath=/tmp/danyvpn-mon-%C",
+    "-o",
+    "ControlPersist=300",
+]
 TLS_HOST = "game.37.114.46.113.sslip.io"
 TLS_MIN_DAYS = 14
 IP_DE = "37.114.46.113"
@@ -38,17 +44,11 @@ RU_SERVICES = {
 }
 RU_PORTS = {
     443: "Caddy RU",
-    2101: "RU VLESS XHTTP",
-    2103: "RU VLESS Encryption",
-    2104: "RU VLESS Flow",
+    2101: "RU VLESS",
     2102: "Reality RU",
-    2106: "XHTTP RU",
     4443: "DE VLESS relay RU",
-    4444: "DE VLESS Encryption relay RU",
     4445: "DE VLESS Flow relay RU",
-    4446: "DE XHTTP relay RU",
     4447: "DE Reality relay RU",
-    4449: "RU VLESS Flow relay",
 }
 
 SERVICES = {
@@ -78,14 +78,12 @@ CONTAINERS = {
 }
 
 TCP_PORTS = {
-    2053: "VMess",
     2088: "VLESS",
-    2092: "Trojan",
     2094: "Reality",
+    2095: "VLESS Flow",
     443: "TLS вход",
     2087: "подписка http",
     8443: "MTProto",
-    2106: "XHTTP",
 }
 
 UDP_PORTS = {
@@ -94,11 +92,9 @@ UDP_PORTS = {
 }
 
 SERVERS = {
-    2053: "VMess",
     2088: "VLESS",
-    2092: "Trojan",
     2094: "Reality",
-    2106: "XHTTP",
+    2095: "VLESS Flow",
 }
 
 HTTP_CHECKS = {
@@ -135,12 +131,31 @@ def _map(func, items, workers=12):
 
 
 def _ssh(args, input=None, timeout=30):
-    cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
-           "-o", "StrictHostKeyChecking=yes", "-o", "ClearAllForwardings=yes",
-           "-o", "LogLevel=ERROR",
-           "-o", "UserKnownHostsFile=" + RU_KNOWN_HOSTS,
-           "-i", RU_KEY] + SSH_CM + [RU_HOST] + args
-    return subprocess.run(cmd, input=input, capture_output=True, text=True, timeout=timeout)
+    cmd = (
+        [
+            "ssh",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=8",
+            "-o",
+            "StrictHostKeyChecking=yes",
+            "-o",
+            "ClearAllForwardings=yes",
+            "-o",
+            "LogLevel=ERROR",
+            "-o",
+            "UserKnownHostsFile=" + RU_KNOWN_HOSTS,
+            "-i",
+            RU_KEY,
+        ]
+        + SSH_CM
+        + [RU_HOST]
+        + args
+    )
+    return subprocess.run(
+        cmd, input=input, capture_output=True, text=True, timeout=timeout
+    )
 
 
 def _service_ok(name):
@@ -192,6 +207,7 @@ def _expected_sub_entries():
     if now - _EXPECTED["ts"] < 3600:
         return _EXPECTED["value"]
     import links
+
     con = None
     try:
         con = sqlite3.connect("file:%s?mode=ro" % XUI_DB, uri=True)
@@ -202,9 +218,15 @@ def _expected_sub_entries():
         if not row:
             return SUB_MIN_ENTRIES
         allow = links.ports_for_sub_id(con, row["sub_id"])
-        count = len(links.own_links(
-            links.read_inbounds(con), links.load_enc(), row["uuid"],
-            flow=row["flow"] or "", allow=allow))
+        count = len(
+            links.own_links(
+                links.read_inbounds(con),
+                links.load_enc(),
+                row["uuid"],
+                flow=row["flow"] or "",
+                allow=allow,
+            )
+        )
         value = max(SUB_MIN_ENTRIES, count)
         _EXPECTED["ts"] = now
         _EXPECTED["value"] = value
@@ -221,7 +243,9 @@ def _traffic():
     con = None
     try:
         con = sqlite3.connect("file:%s?mode=ro" % XUI_DB, uri=True)
-        for r in con.execute("select port, up, down from inbounds where remark like 'danyvpn%' order by port"):
+        for r in con.execute(
+            "select port, up, down from inbounds where remark like 'danyvpn%' order by port"
+        ):
             rows.append((r[0], int(r[1] or 0), int(r[2] or 0)))
     except Exception:
         pass
@@ -232,9 +256,9 @@ def _traffic():
 
 
 def _fmt_gb(value):
-    gb = value / 1024 ** 3
+    gb = value / 1024**3
     if gb < 1:
-        return "%.0f МБ" % (value / 1024 ** 2)
+        return "%.0f МБ" % (value / 1024**2)
     return "%.2f ГБ" % gb
 
 
@@ -245,12 +269,15 @@ def _ru_checks():
     except Exception:
         return {"ru:host": False}, ["RU хост недоступен"]
     lines = [line.strip() for line in r.stdout.splitlines()]
-    services = lines[:len(RU_SERVICES)]
-    if (r.returncode != 0 or len(services) != len(RU_SERVICES)
-            or any(len(line.split()) != 1 for line in services)):
+    services = lines[: len(RU_SERVICES)]
+    if (
+        r.returncode != 0
+        or len(services) != len(RU_SERVICES)
+        or any(len(line.split()) != 1 for line in services)
+    ):
         return {"ru:host": False}, ["RU хост недоступен"]
     listeners = set()
-    for line in lines[len(RU_SERVICES):]:
+    for line in lines[len(RU_SERVICES) :]:
         fields = line.split()
         if len(fields) >= 5 and fields[0] == "LISTEN":
             port = fields[3].rsplit(":", 1)[-1]
@@ -264,8 +291,6 @@ def _ru_checks():
         if not ok:
             problems.append("RU сервис: " + label)
     for port, label in RU_PORTS.items():
-        if not _ru_port_expected(port):
-            continue
         ok = port in listeners
         state["ru:tcp:%d" % port] = ok
         if not ok:
@@ -273,20 +298,9 @@ def _ru_checks():
     return state, problems
 
 
-def _ru_port_expected(port):
-    if port != 4449:
-        return True
-    import links
-    ru = links._load_ru() or {}
-    return any(
-        (game.get("protocol") or "").lower() in ("vless_flow", "flow")
-        and str(game.get("public_port") or game.get("out_port") or 4449) == "4449"
-        for game in ru.get("games", []) or []
-    )
-
-
 def _sub_url():
     import config
+
     con = sqlite3.connect("file:%s?mode=ro" % XUI_DB, uri=True)
     try:
         row = con.execute(
@@ -325,8 +339,18 @@ def _ru_sub_entries():
 
 def _ru_site_check():
     try:
-        r = _ssh(["curl", "-s", "-w", "%{http_code}", "-o", "/dev/null",
-                  "https://danyvpn.cloudpub.ru/"], timeout=25)
+        r = _ssh(
+            [
+                "curl",
+                "-s",
+                "-w",
+                "%{http_code}",
+                "-o",
+                "/dev/null",
+                "https://danyvpn.cloudpub.ru/",
+            ],
+            timeout=25,
+        )
         return r.stdout.strip() == "200"
     except Exception:
         return False
@@ -334,6 +358,7 @@ def _ru_site_check():
 
 def _exit_links():
     import links
+
     con = sqlite3.connect("file:%s?mode=ro" % XUI_DB, uri=True)
     con.row_factory = sqlite3.Row
     try:
@@ -342,14 +367,17 @@ def _exit_links():
         ).fetchone()
         if not row:
             return []
-        return links.own_links(links.read_inbounds(con), links.load_enc(),
-                               row["uuid"], flow=row["flow"] or "")
+        return links.own_links(
+            links.read_inbounds(con),
+            links.load_enc(),
+            row["uuid"],
+            flow=row["flow"] or "",
+        )
     finally:
         con.close()
 
 
 def _exit_picks(all_links):
-    import links
     picks = []
     seen = set()
     for link in all_links:
@@ -358,98 +386,89 @@ def _exit_picks(all_links):
             q = dict(urllib.parse.parse_qsl(u.query))
         except ValueError:
             continue
-        if link.startswith("vmess://"):
-            try:
-                body = link[8:].split("#", 1)[0]
-                data = json.loads(base64.b64decode(body + "=" * (-len(body) % 4)).decode("utf-8", "replace"))
-                vm_host = str(data.get("add") or "")
-                vm_port = int(data.get("port") or 0)
-            except Exception:
-                vm_host, vm_port = "", 0
-        else:
-            try:
-                vm_host, vm_port = u.hostname or "", u.port or 0
-            except ValueError:
-                continue
-
-        if (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4447
-              and (q.get("security") or "").lower() == "reality"
-              and (q.get("sni") or "") in links.WHITELIST_DE_SNIS):
-            sni = q["sni"]
-            key = "exit:wl_de:%s" % sni
-            if key not in seen:
-                picks.append((key, "%s - %s" % (links.WHITELIST_LABEL, sni),
-                              link, IP_DE, "ru")); seen.add(key)
-        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 2102
-              and (q.get("security") or "").lower() == "reality"
-              and (q.get("sni") or "") in links.WHITELIST_RU_SNIS):
-            sni = q["sni"]
-            key = "exit:wl_ru:%s" % sni
-            if key not in seen:
-                picks.append((key, "%s - %s" % (links.WHITELIST_LABEL, sni),
-                              link, IP_RU, "ru")); seen.add(key)
-        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4445
-              and q.get("flow") == "xtls-rprx-vision" and "de_flow" not in seen):
-            picks.append(("exit:de_flow", "DE VLESS Flow", link, IP_DE, "ru")); seen.add("de_flow")
-        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4449
-              and q.get("flow") == "xtls-rprx-vision" and "ru_flow" not in seen):
-            picks.append(("exit:ru_flow", "RU VLESS Flow", link, IP_RU, "ru")); seen.add("ru_flow")
-        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4444
-              and (q.get("type") or "").lower() == "xhttp"
-              and (q.get("encryption") or "none") != "none" and "de_vless_enc" not in seen):
-            picks.append(("exit:de_vless_enc", "DE VLESS Encryption", link, IP_DE, "ru")); seen.add("de_vless_enc")
-        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 443
-              and (q.get("type") or "").lower() == "xhttp" and q.get("path") == "/gm"
-              and (q.get("encryption") or "none") != "none" and "ru_vless_enc" not in seen):
-            picks.append(("exit:ru_vless_enc", "RU VLESS Encryption", link, IP_RU, "ru")); seen.add("ru_vless_enc")
-        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 443
-              and (q.get("type") or "").lower() == "xhttp" and q.get("path") == "/ru"
-              and "ru_vless" not in seen):
-            picks.append(("exit:ru_vless", "RU VLESS", link, IP_RU, "ru")); seen.add("ru_vless")
-        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 443
-              and (q.get("type") or "").lower() == "xhttp" and q.get("path") in (None, "", "/xh")
-              and "ru_xhttp" not in seen):
-            picks.append(("exit:ru_xhttp", "RU XHTTP", link, IP_RU, "ru")); seen.add("ru_xhttp")
-        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 443
-              and (q.get("type") or "").lower() == "ws" and q.get("path") in (None, "", "/ru")
-              and "ru_vless" not in seen):
-            picks.append(("exit:ru_vless", "RU VLESS", link, IP_RU, "ru")); seen.add("ru_vless")
-        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 2102
-              and (q.get("security") or "").lower() == "reality" and "ru_reality" not in seen):
-            picks.append(("exit:ru_reality", "RU Reality", link, IP_RU, "ru")); seen.add("ru_reality")
-        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4447
-              and (q.get("security") or "").lower() == "reality" and "de_reality" not in seen):
-            picks.append(("exit:de_reality", "DE Reality", link, IP_DE, "ru")); seen.add("de_reality")
-        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4443
-              and (q.get("type") or "").lower() in ("ws", "xhttp") and "de_vless" not in seen):
-            picks.append(("exit:de_vless", "DE VLESS", link, IP_DE, "ru")); seen.add("de_vless")
-        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4446
-              and (q.get("type") or "").lower() == "xhttp" and "de_xhttp" not in seen):
-            picks.append(("exit:de_xhttp", "DE XHTTP", link, IP_DE, "ru")); seen.add("de_xhttp")
-        elif (link.startswith("vmess://") and vm_host == IP_RU and vm_port == 4444
-              and "de_vmess" not in seen):
-            picks.append(("exit:de_vmess", "DE VMess", link, IP_DE, "ru")); seen.add("de_vmess")
-        elif (link.startswith("vmess://") and vm_host == IP_RU and vm_port == 443
-              and "ru_vmess" not in seen):
-            picks.append(("exit:ru_vmess", "RU VMess", link, IP_RU, "ru")); seen.add("ru_vmess")
-        elif (link.startswith("trojan://") and vm_host == IP_RU and vm_port == 4445
-              and "de_trojan" not in seen):
-            picks.append(("exit:de_trojan", "DE Trojan", link, IP_DE, "ru")); seen.add("de_trojan")
-        elif (link.startswith("trojan://") and vm_host == IP_RU and vm_port == 443
-              and "ru_trojan" not in seen):
-            picks.append(("exit:ru_trojan", "RU Trojan", link, IP_RU, "ru")); seen.add("ru_trojan")
-        elif (link.startswith("hysteria2://") and vm_host == IP_RU and vm_port == 2097
-              and "de_hy2" not in seen):
-            picks.append(("exit:de_hy2", "DE Hysteria2", link, IP_DE, "udp")); seen.add("de_hy2")
-        elif (link.startswith("hysteria2://") and vm_host == IP_RU and vm_port != 2097
-              and "ru_hy2" not in seen):
-            picks.append(("exit:ru_hy2", "RU Hysteria2", link, IP_RU, "udp")); seen.add("ru_hy2")
-        elif (link.startswith("tuic://") and vm_host == IP_RU and vm_port == 2096
-              and "de_tuic" not in seen):
-            picks.append(("exit:de_tuic", "DE TUIC", link, IP_DE, "udp")); seen.add("de_tuic")
-        elif (link.startswith("tuic://") and vm_host == IP_RU and vm_port != 2096
-              and "ru_tuic" not in seen):
-            picks.append(("exit:ru_tuic", "RU TUIC", link, IP_RU, "udp")); seen.add("ru_tuic")
+        try:
+            host = u.hostname or ""
+            port = u.port or 0
+        except ValueError:
+            continue
+        if (
+            link.startswith("vless://")
+            and host == IP_RU
+            and port == 4445
+            and q.get("flow") == "xtls-rprx-vision"
+            and "de_flow" not in seen
+        ):
+            picks.append(("exit:de_flow", "DE VLESS Flow", link, IP_DE, "ru"))
+            seen.add("de_flow")
+        elif (
+            link.startswith("vless://")
+            and host == IP_RU
+            and port == 443
+            and (q.get("type") or "").lower() == "ws"
+            and q.get("path") in (None, "", "/ru")
+            and "ru_vless" not in seen
+        ):
+            picks.append(("exit:ru_vless", "RU VLESS", link, IP_RU, "ru"))
+            seen.add("ru_vless")
+        elif (
+            link.startswith("vless://")
+            and host == IP_RU
+            and port == 2102
+            and (q.get("security") or "").lower() == "reality"
+            and "ru_reality" not in seen
+        ):
+            picks.append(("exit:ru_reality", "RU Reality", link, IP_RU, "ru"))
+            seen.add("ru_reality")
+        elif (
+            link.startswith("vless://")
+            and host == IP_RU
+            and port == 4447
+            and (q.get("security") or "").lower() == "reality"
+            and "de_reality" not in seen
+        ):
+            picks.append(("exit:de_reality", "DE Reality", link, IP_DE, "ru"))
+            seen.add("de_reality")
+        elif (
+            link.startswith("vless://")
+            and host == IP_RU
+            and port == 4443
+            and (q.get("type") or "").lower() == "ws"
+            and "de_vless" not in seen
+        ):
+            picks.append(("exit:de_vless", "DE VLESS", link, IP_DE, "ru"))
+            seen.add("de_vless")
+        elif (
+            link.startswith("hysteria2://")
+            and host == IP_RU
+            and port == 2097
+            and "de_hy2" not in seen
+        ):
+            picks.append(("exit:de_hy2", "DE Hysteria2", link, IP_DE, "udp"))
+            seen.add("de_hy2")
+        elif (
+            link.startswith("hysteria2://")
+            and host == IP_RU
+            and port != 2097
+            and "ru_hy2" not in seen
+        ):
+            picks.append(("exit:ru_hy2", "RU Hysteria2", link, IP_RU, "udp"))
+            seen.add("ru_hy2")
+        elif (
+            link.startswith("tuic://")
+            and host == IP_RU
+            and port == 2096
+            and "de_tuic" not in seen
+        ):
+            picks.append(("exit:de_tuic", "DE TUIC", link, IP_DE, "udp"))
+            seen.add("de_tuic")
+        elif (
+            link.startswith("tuic://")
+            and host == IP_RU
+            and port != 2096
+            and "ru_tuic" not in seen
+        ):
+            picks.append(("exit:ru_tuic", "RU TUIC", link, IP_RU, "udp"))
+            seen.add("ru_tuic")
     return picks
 
 
@@ -496,6 +515,7 @@ def _singbox_outbound(link):
 
 def _exit_probe_items(picks):
     import happ
+
     items = []
     for key, label, link, expected, route in picks:
         engine = "sing-box" if route == "udp" else "xray"
@@ -514,19 +534,39 @@ def _exit_probe_items(picks):
             else:
                 proxy = happ.convert(link)
                 if proxy:
-                    cfg = happ._base("test", [proxy, happ.DIRECT, happ.BLOCK],
-                                     [{"type": "field", "network": "tcp,udp", "outboundTag": "proxy"}])
+                    cfg = happ._base(
+                        "test",
+                        [proxy, happ.DIRECT, happ.BLOCK],
+                        [
+                            {
+                                "type": "field",
+                                "network": "tcp,udp",
+                                "outboundTag": "proxy",
+                            }
+                        ],
+                    )
                     del cfg["inbounds"][1:]
         except ValueError:
             pass
-        items.append({"key": key, "label": label, "expected": expected, "engine": engine, "config": cfg})
+        items.append(
+            {
+                "key": key,
+                "label": label,
+                "expected": expected,
+                "engine": engine,
+                "config": cfg,
+            }
+        )
     return items
 
 
 def _probe_routes(items):
     try:
-        r = _ssh(["python3", "-"], input=exit_probe.remote_program(items),
-                 timeout=exit_probe.ssh_timeout(len(items)))
+        r = _ssh(
+            ["python3", "-"],
+            input=exit_probe.remote_program(items),
+            timeout=exit_probe.ssh_timeout(len(items)),
+        )
         rows = json.loads(r.stdout) if r.returncode == 0 else None
     except (OSError, subprocess.TimeoutExpired, ValueError):
         rows = None
@@ -544,7 +584,11 @@ def _probe_routes(items):
         if state[key]:
             timings.setdefault(expected, []).append(ms)
         else:
-            reason = "%s вместо %s" % (ip, expected) if ip and ip != expected else row.get("error")
+            reason = (
+                "%s вместо %s" % (ip, expected)
+                if ip and ip != expected
+                else row.get("error")
+            )
             problems.append("выход %s: %s" % (label, reason or "нет ответа"))
     return state, problems, timings
 
@@ -581,21 +625,24 @@ def _gather():
 
     service_items = list(SERVICES.items())
     for (name, label), ok in zip(
-            service_items, _map(lambda item: _service_ok(item[0]), service_items)):
+        service_items, _map(lambda item: _service_ok(item[0]), service_items)
+    ):
         state["svc:" + name] = ok
         if not ok:
             problems.append("сервис: " + label)
 
     container_items = list(CONTAINERS.items())
     for (name, label), ok in zip(
-            container_items, _map(lambda item: _container_ok(item[0]), container_items)):
+        container_items, _map(lambda item: _container_ok(item[0]), container_items)
+    ):
         state["ctr:" + name] = ok
         if not ok:
             problems.append("контейнер: " + label)
 
     tcp_items = list(TCP_PORTS.items())
     for (port, label), ok in zip(
-            tcp_items, _map(lambda item: _tcp_ok(item[0]), tcp_items)):
+        tcp_items, _map(lambda item: _tcp_ok(item[0]), tcp_items)
+    ):
         state["tcp:%d" % port] = ok
         if not ok:
             problems.append("порт %d (%s)" % (port, label))
@@ -609,7 +656,8 @@ def _gather():
 
     http_items = list(HTTP_CHECKS.items())
     for (label, url), ok in zip(
-            http_items, _map(lambda item: _http_ok(item[1]), http_items)):
+        http_items, _map(lambda item: _http_ok(item[1]), http_items)
+    ):
         state["http:" + label] = ok
         if not ok:
             problems.append("проверка: " + label)
@@ -619,8 +667,11 @@ def _gather():
     if not cert_ok:
         problems.append(cert_text)
 
-    slow = _map(lambda fn: fn(), [_exit_checks, _ru_sub_entries,
-                                  _expected_sub_entries, _ru_site_check], workers=5)
+    slow = _map(
+        lambda fn: fn(),
+        [_exit_checks, _ru_sub_entries, _expected_sub_entries, _ru_site_check],
+        workers=5,
+    )
     exit_state, exit_problems, exit_timings = slow[0]
     state.update(exit_state)
     problems.extend(exit_problems)
@@ -638,7 +689,7 @@ def _gather():
         problems.append("проверка: сайт cloudpub")
 
     du = shutil.disk_usage("/")
-    free_gb = du.free / 1024 ** 3
+    free_gb = du.free / 1024**3
     free_pct = du.free * 100 / du.total
     state["disk"] = free_pct >= DISK_MIN_FREE_PCT
     if not state["disk"]:
@@ -656,10 +707,18 @@ def _gather():
             parts = line.split(":")
             if len(parts) == 2:
                 mem[parts[0].strip()] = int(parts[1].split()[0])
-        mem_avail_pct = mem.get("MemAvailable", 0) * 100.0 / (mem.get("MemTotal", 0) or 1)
+        mem_avail_pct = (
+            mem.get("MemAvailable", 0) * 100.0 / (mem.get("MemTotal", 0) or 1)
+        )
         _, out = _run(["sh", "-c", "ss -Htan state established | wc -l"])
         conns = int(out or 0)
-        _, out = _run(["sh", "-c", "ss -Htan state established '( sport = :%d )' | wc -l" % BACKEND_PORT])
+        _, out = _run(
+            [
+                "sh",
+                "-c",
+                "ss -Htan state established '( sport = :%d )' | wc -l" % BACKEND_PORT,
+            ]
+        )
         backend_conns = int(out or 0)
     except Exception:
         pass
@@ -686,15 +745,17 @@ def _gather():
     for name, ip in (("DE", IP_DE), ("RU", IP_RU)):
         ms = exit_timings.get(ip)
         if ms:
-            lines.append("HTTPS %s из RU: %.0f мс (медиана, %d проф.)"
-                         % (name, statistics.median(ms), len(ms)))
+            lines.append(
+                "HTTPS %s из RU: %.0f мс (медиана, %d проф.)"
+                % (name, statistics.median(ms), len(ms))
+            )
 
     try:
         up_sec = float(open("/proc/uptime").read().split()[0])
         days = int(up_sec // 86400)
         hours = int(up_sec % 86400 // 3600)
-        used_gb = (mem.get("MemTotal", 0) - mem.get("MemAvailable", 0)) / 1024 ** 2
-        total_gb = mem.get("MemTotal", 0) / 1024 ** 2
+        used_gb = (mem.get("MemTotal", 0) - mem.get("MemAvailable", 0)) / 1024**2
+        total_gb = mem.get("MemTotal", 0) / 1024**2
         lines.append("Нагрузка: %.2f, аптайм %d д %d ч" % (load1, days, hours))
         lines.append("Память: %.1f из %.1f ГБ" % (used_gb, total_gb))
         lines.append("Соединений: %d (backend %d)" % (conns, backend_conns))
@@ -740,8 +801,10 @@ def load_alerts():
     try:
         with open(ALERT_FILE) as f:
             data = json.load(f)
-        return {"strikes": data.get("strikes") or {},
-                "active": list(data.get("active") or [])}
+        return {
+            "strikes": data.get("strikes") or {},
+            "active": list(data.get("active") or []),
+        }
     except Exception:
         return {"strikes": {}, "active": []}
 
@@ -770,13 +833,16 @@ def alerts_update(alerts, state):
                 active.add(key)
                 problems.append(key)
     for key in list(strikes):
-        if key not in state and not (state.get("exit:probe") is False and key.startswith("exit:")):
+        if key not in state and not (
+            state.get("exit:probe") is False and key.startswith("exit:")
+        ):
             strikes.pop(key, None)
     for key in list(active):
-        if key not in state and not (state.get("exit:probe") is False and key.startswith("exit:")):
+        if key not in state and not (
+            state.get("exit:probe") is False and key.startswith("exit:")
+        ):
             active.discard(key)
-    return ({"strikes": strikes, "active": sorted(active)},
-            problems, recovered)
+    return ({"strikes": strikes, "active": sorted(active)}, problems, recovered)
 
 
 def label_of(key):
@@ -807,13 +873,14 @@ def label_of(key):
     if kind == "cert":
         return "сертификат TLS"
     if kind == "de":
-        return {"load": "DE нагрузка", "mem": "DE память",
-                "conns": "DE соединения"}.get(name, "DE " + name)
+        return {
+            "load": "DE нагрузка",
+            "mem": "DE память",
+            "conns": "DE соединения",
+        }.get(name, "DE " + name)
     if kind == "exit":
         if name == "probe":
             return "проверки выходов из RU"
-        if name.startswith("wl_de:") or name.startswith("wl_ru:"):
-            return "выход Обход глушилок - " + name.split(":", 1)[1]
         return "выход " + name
     if kind == "net":
         return "интерфейс " + name

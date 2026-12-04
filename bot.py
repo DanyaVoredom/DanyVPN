@@ -34,7 +34,9 @@ import subs
 import xui_clients
 import xui_validate
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+)
 logger = logging.getLogger("danyvpn")
 
 bot = Bot(config.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
@@ -115,12 +117,14 @@ def _support_allowed(tg_id):
 def _mtg_targets():
     targets = []
     if config.MTG_SERVER and config.MTG_PORT and config.MTG_DOMAIN:
-        targets.append((
-            "Основной",
-            config.MTG_SERVER,
-            config.MTG_PORT,
-            config.MTG_DOMAIN,
-        ))
+        targets.append(
+            (
+                "Основной",
+                config.MTG_SERVER,
+                config.MTG_PORT,
+                config.MTG_DOMAIN,
+            )
+        )
     if config.MTG_RU_SERVER and config.MTG_RU_PORT and config.MTG_RU_DOMAIN:
         target = (
             "Запасной",
@@ -139,11 +143,7 @@ async def sub_text(tg_id, sub_id=None):
     if sub_id is None:
         sub_id, _ = await asyncio.to_thread(subs.ensure_sub_id, tg_id)
     url = "%s/s/%s" % (config.SUB_BASE_URL, sub_id)
-    text = (
-        f"VPN подписка:\n{url}\n"
-        "Скопируй и вставь ее в клиенте/приложении.\n"
-        "Если интернет глушат, выбери в приложении профиль Авто - Обход глушилок."
-    )
+    text = f"VPN подписка:\n{url}\nСкопируй и вставь ее в клиенте/приложении."
     targets = _mtg_targets()
     if targets:
         text += "\n\nПрокси только для Telegram:"
@@ -156,6 +156,7 @@ async def sub_text(tg_id, sub_id=None):
 
 def sub_qr(tg_id, sub_id=None):
     import qrcode
+
     if not _allowed(tg_id):
         return None
     if sub_id is None:
@@ -188,8 +189,10 @@ async def cmd_start(m: Message):
     _, fresh, sub_id = await _ensure_sub(m.from_user.id)
     await _send_menu(m, MENU_TEXT)
     if fresh:
-        await m.answer(await sub_text(m.from_user.id, sub_id),
-                       reply_markup=kb.sub_kb(bool(_mtg_targets())))
+        await m.answer(
+            await sub_text(m.from_user.id, sub_id),
+            reply_markup=kb.sub_kb(bool(_mtg_targets())),
+        )
 
 
 async def _send_menu(m, text):
@@ -203,7 +206,9 @@ async def _send_menu(m, text):
 
 @dp.callback_query(F.data == "menu:start")
 async def cb_menu_start(c: CallbackQuery):
-    await c.message.edit_text(MENU_TEXT, reply_markup=kb.start_kb(is_admin(c.from_user.id)))
+    await c.message.edit_text(
+        MENU_TEXT, reply_markup=kb.start_kb(is_admin(c.from_user.id))
+    )
     await c.answer()
 
 
@@ -212,7 +217,9 @@ async def cb_menu_vpn(c: CallbackQuery):
     if not _allowed(c.from_user.id):
         await c.answer(PRIVATE_TEXT, show_alert=True)
         return
-    await c.message.edit_text(await sub_text(c.from_user.id), reply_markup=kb.sub_kb(bool(_mtg_targets())))
+    await c.message.edit_text(
+        await sub_text(c.from_user.id), reply_markup=kb.sub_kb(bool(_mtg_targets()))
+    )
     await c.answer()
 
 
@@ -226,10 +233,13 @@ async def cb_mtgcheck(c: CallbackQuery):
     if not targets:
         text = "Прокси для Telegram не настроен."
     else:
-        lines = ["Прокси-ссылки только для Telegram. Открой первую; если не подключится, попробуй запасную."]
+        lines = [
+            "Прокси-ссылки только для Telegram. Открой первую; если не подключится, попробуй запасную."
+        ]
         for label, host, port, domain in targets:
             link = await asyncio.to_thread(
-                mtproxy.link, host, port, c.from_user.id, domain)
+                mtproxy.link, host, port, c.from_user.id, domain
+            )
             lines.append(f"{label}:")
             lines.append(link)
         text = "\n\n".join(lines)
@@ -297,11 +307,15 @@ async def cmd_vpn(m: Message):
         await m.answer(PRIVATE_TEXT)
         return
     _, _, sub_id = await _ensure_sub(m.from_user.id)
-    await m.answer(await sub_text(m.from_user.id, sub_id),
-                   reply_markup=kb.sub_kb(bool(_mtg_targets())))
+    await m.answer(
+        await sub_text(m.from_user.id, sub_id),
+        reply_markup=kb.sub_kb(bool(_mtg_targets())),
+    )
     try:
         buf = await asyncio.to_thread(sub_qr, m.from_user.id, sub_id)
-        await m.answer_photo(BufferedInputFile(buf.read(), filename="sub.png"), caption="QR подписки")
+        await m.answer_photo(
+            BufferedInputFile(buf.read(), filename="sub.png"), caption="QR подписки"
+        )
     except Exception as e:
         logger.warning("qr vpn: %s", e)
 
@@ -313,11 +327,15 @@ async def cmd_sub(m: Message):
         await m.answer(PRIVATE_TEXT)
         return
     _, _, sub_id = await _ensure_sub(m.from_user.id)
-    await m.answer(await sub_text(m.from_user.id, sub_id),
-                   reply_markup=kb.sub_kb(bool(_mtg_targets())))
+    await m.answer(
+        await sub_text(m.from_user.id, sub_id),
+        reply_markup=kb.sub_kb(bool(_mtg_targets())),
+    )
     try:
         buf = await asyncio.to_thread(sub_qr, m.from_user.id, sub_id)
-        await m.answer_photo(BufferedInputFile(buf.read(), filename="sub.png"), caption="QR подписки")
+        await m.answer_photo(
+            BufferedInputFile(buf.read(), filename="sub.png"), caption="QR подписки"
+        )
     except Exception as e:
         logger.warning("qr sub: %s", e)
 
@@ -339,13 +357,17 @@ async def cmd_donate(m: Message):
 
 @dp.callback_query(F.data == "menu:donate")
 async def cb_menu_donate(c: CallbackQuery):
-    await c.message.edit_text("Выбери способ пожертвования:", reply_markup=kb.donate_methods_kb())
+    await c.message.edit_text(
+        "Выбери способ пожертвования:", reply_markup=kb.donate_methods_kb()
+    )
     await c.answer()
 
 
 @dp.callback_query(F.data == "don:stars")
 async def cb_don_stars_menu(c: CallbackQuery):
-    await c.message.edit_text("Сколько звёзд отправить:", reply_markup=kb.stars_amounts_kb())
+    await c.message.edit_text(
+        "Сколько звёзд отправить:", reply_markup=kb.stars_amounts_kb()
+    )
     await c.answer()
 
 
@@ -361,7 +383,9 @@ async def cb_don_crypto_menu(c: CallbackQuery):
 @dp.callback_query(F.data == "don:stars:custom")
 async def cb_don_stars_custom(c: CallbackQuery):
     await db.set_pending_donate(c.from_user.id, "stars")
-    await c.message.edit_text(f"Пришли число звёзд одним сообщением. Минимум {config.STARS_MIN}.")
+    await c.message.edit_text(
+        f"Пришли число звёзд одним сообщением. Минимум {config.STARS_MIN}."
+    )
     await c.answer()
 
 
@@ -429,7 +453,9 @@ async def cb_don_crypto(c: CallbackQuery):
     await c.message.edit_text(
         f"Счёт на {amount:g} {config.CRYPTOBOT_ASSET} создан.\n\nОплати по кнопке ниже, пожертвование зачислится автоматически.",
         reply_markup=InlineKeyboardMarkup(
-            inline_keyboard=[[InlineKeyboardButton(text="Оплатить криптой", url=pay_url)]]
+            inline_keyboard=[
+                [InlineKeyboardButton(text="Оплатить криптой", url=pay_url)]
+            ]
         ),
     )
 
@@ -470,10 +496,18 @@ async def cb_conn(c: CallbackQuery):
     entries = await asyncio.to_thread(xui_clients.overview)
     rows = []
     for e in entries[:25]:
-        rows.append([InlineKeyboardButton(text=e["label"][:60], callback_data="adm:cl:" + e["email"][:48])])
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=e["label"][:60], callback_data="adm:cl:" + e["email"][:48]
+                )
+            ]
+        )
     rows.append([InlineKeyboardButton(text="Назад", callback_data="adm:menu")])
     text = "Подключения клиентов x-ui. Выбери клиента." if entries else "Клиентов нет."
-    await c.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    await c.message.edit_text(
+        text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
+    )
     await c.answer()
 
 
@@ -493,7 +527,9 @@ async def cb_client(c: CallbackQuery):
     await c.message.edit_text(
         text,
         reply_markup=InlineKeyboardMarkup(
-            inline_keyboard=[[InlineKeyboardButton(text="Назад", callback_data="adm:conn")]]
+            inline_keyboard=[
+                [InlineKeyboardButton(text="Назад", callback_data="adm:conn")]
+            ]
         ),
     )
     await c.answer()
@@ -539,7 +575,10 @@ async def cb_users(c: CallbackQuery):
         return
     lines = ["Последние %d:" % len(rows)]
     for r in rows:
-        lines.append("%d - %s" % (r["tg_id"], time.strftime("%d.%m.%Y", time.localtime(r["created_at"]))))
+        lines.append(
+            "%d - %s"
+            % (r["tg_id"], time.strftime("%d.%m.%Y", time.localtime(r["created_at"])))
+        )
     await c.message.edit_text("\n".join(lines), reply_markup=kb.admin_kb())
     await c.answer()
 
@@ -557,7 +596,9 @@ async def cb_export(c: CallbackQuery):
         writer.writerow([r["tg_id"], r["sub_url"], r["sub_given_at"], r["created_at"]])
     data = buf.getvalue().encode("utf-8")
     name = "users-%s.csv" % time.strftime("%Y%m%d-%H%M%S")
-    await c.message.answer_document(BufferedInputFile(data, filename=name), caption="Юзеров: %d" % len(rows))
+    await c.message.answer_document(
+        BufferedInputFile(data, filename=name), caption="Юзеров: %d" % len(rows)
+    )
     await c.answer()
 
 
@@ -618,7 +659,8 @@ async def _broadcast_task(chat_id, text, admin_id):
     try:
         sent, failed = await _do_broadcast(text)
         await bot.send_message(
-            chat_id, "Рассылка отправлена: %d, ошибок %d." % (sent, failed))
+            chat_id, "Рассылка отправлена: %d, ошибок %d." % (sent, failed)
+        )
     except Exception as e:
         logger.warning("broadcast: %s", e)
         with contextlib.suppress(Exception):
@@ -635,6 +677,7 @@ async def cb_backup(c: CallbackQuery):
 
     def _run_backup():
         import glob
+
         rc = subprocess.run(
             [config.BASE_DIR + "/.venv/bin/python", config.BASE_DIR + "/backup.py"],
             capture_output=True,
@@ -643,9 +686,13 @@ async def cb_backup(c: CallbackQuery):
 
     rc, count = await asyncio.to_thread(_run_backup)
     if rc.returncode == 0:
-        await c.message.edit_text("Бэкап сделан. Копий: %d" % count, reply_markup=kb.admin_kb())
+        await c.message.edit_text(
+            "Бэкап сделан. Копий: %d" % count, reply_markup=kb.admin_kb()
+        )
     else:
-        await c.message.edit_text("Бэкап упал: %s" % rc.stderr.decode()[:200], reply_markup=kb.admin_kb())
+        await c.message.edit_text(
+            "Бэкап упал: %s" % rc.stderr.decode()[:200], reply_markup=kb.admin_kb()
+        )
     await c.answer()
 
 
@@ -677,13 +724,19 @@ async def cb_restart(c: CallbackQuery):
     if not unit:
         await c.answer("Неизвестный сервис", show_alert=True)
         return
-    rc = await asyncio.to_thread(subprocess.run, ["systemctl", "restart", unit], capture_output=True)
+    rc = await asyncio.to_thread(
+        subprocess.run, ["systemctl", "restart", unit], capture_output=True
+    )
     if rc.returncode == 0:
         await c.answer("Перезапущен")
-        await c.message.edit_text("Сервис %s перезапущен." % unit, reply_markup=kb.restart_kb())
+        await c.message.edit_text(
+            "Сервис %s перезапущен." % unit, reply_markup=kb.restart_kb()
+        )
     else:
         await c.answer("Ошибка", show_alert=True)
-        await c.message.edit_text("Ошибка: %s" % rc.stderr.decode()[:200], reply_markup=kb.restart_kb())
+        await c.message.edit_text(
+            "Ошибка: %s" % rc.stderr.decode()[:200], reply_markup=kb.restart_kb()
+        )
 
 
 @dp.callback_query(F.data == "adm:tickets")
@@ -696,9 +749,15 @@ async def cb_tickets(c: CallbackQuery):
         await c.message.edit_text("Открытых обращений нет.", reply_markup=kb.admin_kb())
         await c.answer()
         return
-    lines = [f"Открытых: {len(rows)}", "", "Ответь на пересланное сообщение юзера, ответ уйдёт ему."]
+    lines = [
+        f"Открытых: {len(rows)}",
+        "",
+        "Ответь на пересланное сообщение юзера, ответ уйдёт ему.",
+    ]
     for r in rows:
-        lines.append(f"tg_{r['tg_id']} - {time.strftime('%d.%m.%Y %H:%M', time.localtime(r['last_at']))}")
+        lines.append(
+            f"tg_{r['tg_id']} - {time.strftime('%d.%m.%Y %H:%M', time.localtime(r['last_at']))}"
+        )
     await c.message.edit_text("\n".join(lines), reply_markup=kb.admin_kb())
     await c.answer()
 
@@ -730,7 +789,9 @@ async def _notify_admins(text):
 
 async def _fail_payment(payer, sp, reason):
     logger.warning("on_paid: %s", reason)
-    await db.add_payment(payer, sp.total_amount, "stars", "failed", sp.provider_payment_charge_id)
+    await db.add_payment(
+        payer, sp.total_amount, "stars", "failed", sp.provider_payment_charge_id
+    )
     await _notify_admins(f"Сбой оплаты Stars: {reason}")
 
 
@@ -750,7 +811,9 @@ async def on_paid(m: Message):
         await _fail_payment(payer, sp, f"bad payload {payload!r}")
         return
     if stars != sp.total_amount:
-        await _fail_payment(payer, sp, f"amount mismatch payload={payload} paid={sp.total_amount}")
+        await _fail_payment(
+            payer, sp, f"amount mismatch payload={payload} paid={sp.total_amount}"
+        )
         return
     await db.add_payment(tg_id, stars, "stars", "paid", sp.provider_payment_charge_id)
     await bot.send_message(tg_id, f"Спасибо, пожертвование {stars} звёзд получено.")
@@ -816,7 +879,9 @@ async def on_text(m: Message):
         amount = _parse_number(m.text, config.CRYPTO_MIN, config.CRYPTO_MAX)
         if amount is None:
             await db.set_pending_donate(m.from_user.id, kind)
-            await m.answer(f"Нужна сумма в {config.CRYPTOBOT_ASSET}, минимум {config.CRYPTO_MIN:g}.")
+            await m.answer(
+                f"Нужна сумма в {config.CRYPTOBOT_ASSET}, минимум {config.CRYPTO_MIN:g}."
+            )
             return
         pay_url, err = await _donate_crypto(m.from_user.id, amount)
         if err:
@@ -825,7 +890,9 @@ async def on_text(m: Message):
         await m.answer(
             f"Счёт на {amount:g} {config.CRYPTOBOT_ASSET} создан.\n\nОплати по кнопке ниже, пожертвование зачислится автоматически.",
             reply_markup=InlineKeyboardMarkup(
-                inline_keyboard=[[InlineKeyboardButton(text="Оплатить криптой", url=pay_url)]]
+                inline_keyboard=[
+                    [InlineKeyboardButton(text="Оплатить криптой", url=pay_url)]
+                ]
             ),
         )
         return
@@ -842,11 +909,15 @@ async def on_text(m: Message):
             except ValueError:
                 tg_id = 0
             if tg_id <= 0:
-                await m.answer("Нужен числовой Telegram ID.", reply_markup=kb.admin_kb())
+                await m.answer(
+                    "Нужен числовой Telegram ID.", reply_markup=kb.admin_kb()
+                )
                 return
             sub_id, created = await asyncio.to_thread(subs.ensure_sub_id, tg_id, True)
             if not sub_id:
-                await m.answer("Не удалось создать подписку.", reply_markup=kb.admin_kb())
+                await m.answer(
+                    "Не удалось создать подписку.", reply_markup=kb.admin_kb()
+                )
                 return
             url = "%s/s/%s" % (config.SUB_BASE_URL, sub_id)
             status = "создана" if created else "уже есть"
@@ -865,7 +936,8 @@ async def on_text(m: Message):
                 return
             _broadcast_running.add(m.from_user.id)
             task = asyncio.create_task(
-                _broadcast_task(m.chat.id, m.text, m.from_user.id))
+                _broadcast_task(m.chat.id, m.text, m.from_user.id)
+            )
             _broadcast_tasks.add(task)
             task.add_done_callback(_broadcast_tasks.discard)
             await m.answer("Рассылка запущена.", reply_markup=kb.admin_kb())
@@ -930,9 +1002,14 @@ async def monitor_loop():
             if failed or recovered:
                 lines = []
                 if failed:
-                    lines.append("Проблемы:\n" + "\n".join(monitor.label_of(k) for k in failed))
+                    lines.append(
+                        "Проблемы:\n" + "\n".join(monitor.label_of(k) for k in failed)
+                    )
                 if recovered:
-                    lines.append("Восстановлено:\n" + "\n".join(monitor.label_of(k) for k in recovered))
+                    lines.append(
+                        "Восстановлено:\n"
+                        + "\n".join(monitor.label_of(k) for k in recovered)
+                    )
                 text = "DanyVPN\n\n" + "\n\n".join(lines)
                 sent = await _notify_admins(text)
                 if not sent:
@@ -953,7 +1030,9 @@ async def main():
     await db.init()
     problems = await asyncio.to_thread(xui_validate.validate)
     if problems:
-        await _notify_admins("x-ui конфиг: проблемы\n" + "\n".join("- " + p for p in problems))
+        await _notify_admins(
+            "x-ui конфиг: проблемы\n" + "\n".join("- " + p for p in problems)
+        )
     tasks = [asyncio.create_task(crypto_loop()), asyncio.create_task(monitor_loop())]
     await bot.set_my_commands(BOT_COMMANDS)
     await bot.delete_webhook(drop_pending_updates=False)

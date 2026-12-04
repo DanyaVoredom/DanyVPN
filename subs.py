@@ -11,7 +11,7 @@ import access
 XUI_DB = "/etc/x-ui/x-ui.db"
 REALITY_FLOW = "xtls-rprx-vision"
 FLOW_PORTS = (2094, 2095)
-PUBLIC_PORTS = (2053, 2088, 2094, 2095, 2106)
+PUBLIC_PORTS = (2088, 2094, 2095)
 logger = logging.getLogger("danyvpn.subs")
 _client_lock = threading.Lock()
 _restart_lock = threading.Lock()
@@ -38,10 +38,12 @@ def _find_client(con, tg_id):
 
 
 def _public_inbounds(con):
-    return list(con.execute(
-        "select id, port from inbounds where enable=1 and port in (%s)"
-        % ",".join(str(p) for p in PUBLIC_PORTS)
-    ))
+    return list(
+        con.execute(
+            "select id, port from inbounds where enable=1 and port in (%s)"
+            % ",".join(str(p) for p in PUBLIC_PORTS)
+        )
+    )
 
 
 def _sync_inbounds(con, client_id, inbounds=None):
@@ -99,11 +101,15 @@ def _insert_client(con, tg_id):
 def _restart_xui():
     with _restart_exec_lock:
         try:
-            r = subprocess.run(["systemctl", "restart", "x-ui.service"],
-                               capture_output=True, timeout=30)
+            r = subprocess.run(
+                ["systemctl", "restart", "x-ui.service"],
+                capture_output=True,
+                timeout=30,
+            )
             if r.returncode:
-                logger.warning("x-ui restart failed: %s",
-                               r.stderr.decode(errors="replace")[:200])
+                logger.warning(
+                    "x-ui restart failed: %s", r.stderr.decode(errors="replace")[:200]
+                )
         except Exception as e:
             logger.warning("x-ui restart: %s", e)
 
@@ -145,7 +151,9 @@ def ensure_sub_id(tg_id, bypass_access=False):
                 return row["sub_id"], False
             if row and not row["sub_id"]:
                 sub_id = _token()
-                con.execute("update clients set sub_id=? where id=?", (sub_id, row["id"]))
+                con.execute(
+                    "update clients set sub_id=? where id=?", (sub_id, row["id"])
+                )
                 con.commit()
                 return sub_id, True
             _, sub_id, _ = _insert_client(con, tg_id)
