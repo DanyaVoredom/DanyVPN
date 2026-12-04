@@ -387,6 +387,12 @@ class MonitorTest(unittest.TestCase):
             self.monitor._udp_ok(2097, "UNCONN 0 0 0.0.0.0:2096 0.0.0.0:*")
         )
 
+    def test_tcp_checks_use_gre_for_de_only_ports(self):
+        self.assertEqual(self.monitor.TCP_HOSTS.get(2094), "10.10.10.2")
+        self.assertEqual(self.monitor.TCP_HOSTS.get(2095), "10.10.10.2")
+        self.assertEqual(self.monitor.TCP_HOSTS.get(8443), "10.10.10.2")
+        self.assertIsNone(self.monitor.TCP_HOSTS.get(2088))
+
     def test_singbox_outbound(self):
         hy2 = "hysteria2://pw@1.2.3.4:2097/?sni=a.b&obfs=salamander&obfs-password=q#H"
         out = self.monitor._singbox_outbound(hy2)

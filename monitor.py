@@ -85,6 +85,7 @@ TCP_PORTS = {
     2087: "подписка http",
     8443: "MTProto",
 }
+TCP_HOSTS = {2094: "10.10.10.2", 2095: "10.10.10.2", 8443: "10.10.10.2"}
 
 UDP_PORTS = {
     2096: "TUIC",
@@ -176,7 +177,7 @@ def _tcp_ok(port):
     s = socket.socket()
     s.settimeout(5)
     try:
-        s.connect(("127.0.0.1", port))
+        s.connect((TCP_HOSTS.get(port, "127.0.0.1"), port))
         return True
     except Exception:
         return False
