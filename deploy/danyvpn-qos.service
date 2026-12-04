@@ -1,0 +1,12 @@
+[Unit]
+Description=DanyVPN TCP MSS and DSCP tuning
+After=network-online.target gre-tunnel.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/danyvpn-qos
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
