@@ -22,7 +22,7 @@
 
 - `bot.py`: aiogram polling entrypoint. `db.py` is the bot SQLite layer. `monitor.py` is called from the bot loop; it has no standalone process.
 - `web.py`: Flask/gunicorn on `127.0.0.1:2087`, reads `/etc/x-ui/x-ui.db` read-only.
-- `gen_sub.py`: hourly timer. Syncs `client_inbounds`, refreshes `vlessenc.json`. It no longer writes `/var/www/xray-sub/sub` or `game`; those routes return 410 from `web.py`.
+- `gen_sub.py`: hourly timer. Syncs `client_inbounds` for new ports and clients. It no longer writes `/var/www/xray-sub/sub` or `game`; those routes return 410 from `web.py`.
 - `links.py`: link generation and profile order. `happ.py` is the format converter.
 - `deploy/ru_reality.py`: generates and deploys the RU xray config. It cannot run locally without the RU secret and SSH access. It also restarts DE `x-ui` when the `game.37.114.46.113.sslip.io` certificate changes, so the 2095 Flow inbound does not serve an expired certificate after Caddy renews it.
 - `gen_sub.py` and `deploy/ru_reality.py` write system paths. Run them on DE, not from a local checkout.
