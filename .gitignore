@@ -4,6 +4,7 @@ __pycache__/
 *.bak-*
 .venv/
 venv/
+.serena/
 .env
 bot.log*
 data/
