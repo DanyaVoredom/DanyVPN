@@ -112,6 +112,27 @@ def _support_allowed(tg_id):
     return True
 
 
+def _mtg_targets():
+    targets = []
+    if config.MTG_SERVER and config.MTG_PORT and config.MTG_DOMAIN:
+        targets.append((
+            "Основной",
+            config.MTG_SERVER,
+            config.MTG_PORT,
+            config.MTG_DOMAIN,
+        ))
+    if config.MTG_RU_SERVER and config.MTG_RU_PORT and config.MTG_RU_DOMAIN:
+        target = (
+            "Запасной",
+            config.MTG_RU_SERVER,
+            config.MTG_RU_PORT,
+            config.MTG_RU_DOMAIN,
+        )
+        if not any(existing[1:] == target[1:] for existing in targets):
+            targets.append(target)
+    return targets
+
+
 async def sub_text(tg_id, sub_id=None):
     if not _allowed(tg_id):
         return PRIVATE_TEXT
@@ -123,10 +144,13 @@ async def sub_text(tg_id, sub_id=None):
         "Скопируй и вставь ее в клиенте/приложении.\n"
         "Если интернет глушат, выбери в приложении профиль Авто - Обход глушилок."
     )
-    if config.MTG_DOMAIN:
-        mtg = await asyncio.to_thread(
-            mtproxy.link, config.MTG_SERVER, config.MTG_PORT, tg_id, config.MTG_DOMAIN)
-        text += f"\n\nПрокси только для Telegram:\n{mtg}\nОткрой на телефоне, Telegram предложит подключить."
+    targets = _mtg_targets()
+    if targets:
+        text += "\n\nПрокси только для Telegram:"
+        for label, host, port, domain in targets:
+            link = await asyncio.to_thread(mtproxy.link, host, port, tg_id, domain)
+            text += f"\n\n{label}:\n{link}"
+        text += "\n\nЕсли первый адрес не подключится, попробуй запасной."
     return text
 
 
@@ -165,7 +189,7 @@ async def cmd_start(m: Message):
     await _send_menu(m, MENU_TEXT)
     if fresh:
         await m.answer(await sub_text(m.from_user.id, sub_id),
-                       reply_markup=kb.sub_kb(bool(config.MTG_DOMAIN)))
+                       reply_markup=kb.sub_kb(bool(_mtg_targets())))
 
 
 async def _send_menu(m, text):
@@ -188,7 +212,7 @@ async def cb_menu_vpn(c: CallbackQuery):
     if not _allowed(c.from_user.id):
         await c.answer(PRIVATE_TEXT, show_alert=True)
         return
-    await c.message.edit_text(await sub_text(c.from_user.id), reply_markup=kb.sub_kb(bool(config.MTG_DOMAIN)))
+    await c.message.edit_text(await sub_text(c.from_user.id), reply_markup=kb.sub_kb(bool(_mtg_targets())))
     await c.answer()
 
 
@@ -197,22 +221,19 @@ async def cb_mtgcheck(c: CallbackQuery):
     if not _allowed(c.from_user.id):
         await c.answer(PRIVATE_TEXT, show_alert=True)
         return
-    await c.answer("Проверяю...")
-    import socket as _s
-    host = config.MTG_SERVER
-    port = int(config.MTG_PORT)
-    ok = False
-    try:
-        with _s.create_connection((host, port), timeout=5):
-            ok = True
-    except Exception as e:
-        logger.warning("mtg check: %s", e)
-    link = await asyncio.to_thread(mtproxy.link, host, str(port), c.from_user.id, config.MTG_DOMAIN)
-    if ok:
-        text = f"Прокси отвечает.\n{link}"
+    await c.answer()
+    targets = _mtg_targets()
+    if not targets:
+        text = "Прокси для Telegram не настроен."
     else:
-        text = f"Прокси {host}:{port} не отвечает. Попробуй позже."
-    await c.message.edit_text(text, reply_markup=kb.sub_kb(True))
+        lines = ["Прокси-ссылки только для Telegram. Открой первую; если не подключится, попробуй запасную."]
+        for label, host, port, domain in targets:
+            link = await asyncio.to_thread(
+                mtproxy.link, host, port, c.from_user.id, domain)
+            lines.append(f"{label}:")
+            lines.append(link)
+        text = "\n\n".join(lines)
+    await c.message.edit_text(text, reply_markup=kb.sub_kb(bool(targets)))
 
 
 @dp.callback_query(F.data == "menu:devices")
@@ -277,7 +298,7 @@ async def cmd_vpn(m: Message):
         return
     _, _, sub_id = await _ensure_sub(m.from_user.id)
     await m.answer(await sub_text(m.from_user.id, sub_id),
-                   reply_markup=kb.sub_kb(bool(config.MTG_DOMAIN)))
+                   reply_markup=kb.sub_kb(bool(_mtg_targets())))
     try:
         buf = await asyncio.to_thread(sub_qr, m.from_user.id, sub_id)
         await m.answer_photo(BufferedInputFile(buf.read(), filename="sub.png"), caption="QR подписки")
@@ -293,7 +314,7 @@ async def cmd_sub(m: Message):
         return
     _, _, sub_id = await _ensure_sub(m.from_user.id)
     await m.answer(await sub_text(m.from_user.id, sub_id),
-                   reply_markup=kb.sub_kb(bool(config.MTG_DOMAIN)))
+                   reply_markup=kb.sub_kb(bool(_mtg_targets())))
     try:
         buf = await asyncio.to_thread(sub_qr, m.from_user.id, sub_id)
         await m.answer_photo(BufferedInputFile(buf.read(), filename="sub.png"), caption="QR подписки")

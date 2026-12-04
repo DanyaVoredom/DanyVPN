@@ -38,16 +38,17 @@ RU_SERVICES = {
 }
 RU_PORTS = {
     443: "Caddy RU",
-    2101: "вход RU",
-    2103: "VMess RU",
-    2104: "Trojan RU",
+    2101: "RU VLESS XHTTP",
+    2103: "RU VLESS Encryption",
+    2104: "RU VLESS Flow",
     2102: "Reality RU",
     2106: "XHTTP RU",
     4443: "DE VLESS relay RU",
-    4444: "DE VMess relay RU",
-    4445: "DE Trojan relay RU",
+    4444: "DE VLESS Encryption relay RU",
+    4445: "DE VLESS Flow relay RU",
     4446: "DE XHTTP relay RU",
     4447: "DE Reality relay RU",
+    4449: "RU VLESS Flow relay",
 }
 
 SERVICES = {
@@ -263,11 +264,25 @@ def _ru_checks():
         if not ok:
             problems.append("RU сервис: " + label)
     for port, label in RU_PORTS.items():
+        if not _ru_port_expected(port):
+            continue
         ok = port in listeners
         state["ru:tcp:%d" % port] = ok
         if not ok:
             problems.append("RU порт %d (%s)" % (port, label))
     return state, problems
+
+
+def _ru_port_expected(port):
+    if port != 4449:
+        return True
+    import links
+    ru = links._load_ru() or {}
+    return any(
+        (game.get("protocol") or "").lower() in ("vless_flow", "flow")
+        and str(game.get("public_port") or game.get("out_port") or 4449) == "4449"
+        for game in ru.get("games", []) or []
+    )
 
 
 def _sub_url():
@@ -373,12 +388,32 @@ def _exit_picks(all_links):
             if key not in seen:
                 picks.append((key, "%s - %s" % (links.WHITELIST_LABEL, sni),
                               link, IP_RU, "ru")); seen.add(key)
+        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4445
+              and q.get("flow") == "xtls-rprx-vision" and "de_flow" not in seen):
+            picks.append(("exit:de_flow", "DE VLESS Flow", link, IP_DE, "ru")); seen.add("de_flow")
+        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4449
+              and q.get("flow") == "xtls-rprx-vision" and "ru_flow" not in seen):
+            picks.append(("exit:ru_flow", "RU VLESS Flow", link, IP_RU, "ru")); seen.add("ru_flow")
+        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4444
+              and (q.get("type") or "").lower() == "xhttp"
+              and (q.get("encryption") or "none") != "none" and "de_vless_enc" not in seen):
+            picks.append(("exit:de_vless_enc", "DE VLESS Encryption", link, IP_DE, "ru")); seen.add("de_vless_enc")
         elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 443
-              and (q.get("type") or "").lower() == "ws" and "ru_vless" not in seen):
+              and (q.get("type") or "").lower() == "xhttp" and q.get("path") == "/gm"
+              and (q.get("encryption") or "none") != "none" and "ru_vless_enc" not in seen):
+            picks.append(("exit:ru_vless_enc", "RU VLESS Encryption", link, IP_RU, "ru")); seen.add("ru_vless_enc")
+        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 443
+              and (q.get("type") or "").lower() == "xhttp" and q.get("path") == "/ru"
+              and "ru_vless" not in seen):
             picks.append(("exit:ru_vless", "RU VLESS", link, IP_RU, "ru")); seen.add("ru_vless")
         elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 443
-              and (q.get("type") or "").lower() == "xhttp" and "ru_xhttp" not in seen):
+              and (q.get("type") or "").lower() == "xhttp" and q.get("path") in (None, "", "/xh")
+              and "ru_xhttp" not in seen):
             picks.append(("exit:ru_xhttp", "RU XHTTP", link, IP_RU, "ru")); seen.add("ru_xhttp")
+        elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 443
+              and (q.get("type") or "").lower() == "ws" and q.get("path") in (None, "", "/ru")
+              and "ru_vless" not in seen):
+            picks.append(("exit:ru_vless", "RU VLESS", link, IP_RU, "ru")); seen.add("ru_vless")
         elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 2102
               and (q.get("security") or "").lower() == "reality" and "ru_reality" not in seen):
             picks.append(("exit:ru_reality", "RU Reality", link, IP_RU, "ru")); seen.add("ru_reality")
@@ -386,7 +421,7 @@ def _exit_picks(all_links):
               and (q.get("security") or "").lower() == "reality" and "de_reality" not in seen):
             picks.append(("exit:de_reality", "DE Reality", link, IP_DE, "ru")); seen.add("de_reality")
         elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4443
-              and (q.get("type") or "").lower() == "ws" and "de_vless" not in seen):
+              and (q.get("type") or "").lower() in ("ws", "xhttp") and "de_vless" not in seen):
             picks.append(("exit:de_vless", "DE VLESS", link, IP_DE, "ru")); seen.add("de_vless")
         elif (link.startswith("vless://") and vm_host == IP_RU and vm_port == 4446
               and (q.get("type") or "").lower() == "xhttp" and "de_xhttp" not in seen):

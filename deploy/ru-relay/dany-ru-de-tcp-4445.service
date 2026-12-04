@@ -1,10 +1,10 @@
 [Unit]
-Description=Socat TCP forward RU 4445 -> DE 10.10.10.2:443 via GRE (Caddy)
+Description=Socat TCP forward RU 4445 -> DE 10.10.10.2:2095 via GRE (VLESS Flow)
 After=network.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/socat TCP-LISTEN:4445,fork,reuseaddr,backlog=128,nodelay,keepalive,bind=0.0.0.0 TCP:10.10.10.2:443
+ExecStart=/usr/bin/socat TCP-LISTEN:4445,fork,reuseaddr,backlog=128,nodelay,keepalive,bind=0.0.0.0 TCP:10.10.10.2:2095
 Restart=always
 RestartSec=3
 

@@ -108,6 +108,14 @@ def _vless(link):
     }
     if q.get("flow"):
         settings["flow"] = q["flow"]
+    if q.get("testseed"):
+        try:
+            seed = [int(value) for value in q["testseed"].split(",")]
+        except ValueError:
+            return None
+        if len(seed) < 4 or any(value < 0 or value > 4294967295 for value in seed):
+            return None
+        settings["testseed"] = seed
     return {
         "protocol": "vless",
         "tag": "proxy",

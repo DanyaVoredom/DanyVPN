@@ -77,7 +77,7 @@ LABELS = {
     2096: "\U0001F1E9\U0001F1EA TUIC",
     2106: "\U0001F1E9\U0001F1EA XHTTP",
 }
-MAIN_ORDER = [2094, 2106, 2053, 2088, 2092, 2097, 2096]
+MAIN_ORDER = [2094, 2106, 2053, 2088, 2095, 2092, 2097, 2096]
 ADBLOCK_SUFFIX = " - \u0411\u0435\u0437 \u0440\u0435\u043a\u043b\u0430\u043c\u044b"
 DE_HY2_ADBLOCK_LABEL = LABELS[2097] + ADBLOCK_SUFFIX
 
@@ -154,17 +154,30 @@ def _vless_ws(port, uuid, stream, enc, tls_name=None, host=None, out_port=None, 
     return "vless://%s@%s:%d?%s#%s" % (uuid, addr, out_port or port, q, label)
 
 
-def _vless_xhttp(port, uuid, stream, tls_name, out_port=443, host=None):
+def _vless_xhttp(port, uuid, stream, tls_name, out_port=443, host=None, encryption="none", label=None):
     xs = stream.get("xhttpSettings") or {}
     params = {
-        "encryption": "none", "security": "tls", "type": "xhttp",
+        "encryption": encryption, "security": "tls", "type": "xhttp",
         "path": xs.get("path") or "/xh", "host": tls_name, "sni": tls_name,
         "alpn": "h2", "mode": xs.get("mode") or "packet-up",
     }
     q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
-    label = urllib.parse.quote(LABELS.get(port, "port %d" % port))
-    return "vless://%s@%s:%d?%s#%s" % (uuid, host or _vpn_addr(), out_port, q, label)
+    text = label or LABELS.get(port, "port %d" % port)
+    return "vless://%s@%s:%d?%s#%s" % (
+        uuid, host or _vpn_addr(), out_port, q, urllib.parse.quote(text))
 
+
+def _vless_flow_tls_at(host, port, uuid, sni, flow=REALITY_FLOW, testseed=None, label=None):
+    params = {
+        "encryption": "none", "security": "tls", "sni": sni,
+        "fp": "chrome", "type": "tcp", "flow": flow,
+    }
+    if testseed and len(testseed) >= 4:
+        params["testseed"] = ",".join(str(int(value)) for value in testseed)
+    q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+    text = label or "\U0001F1E9\U0001F1EA VLESS"
+    return "vless://%s@%s:%d?%s#%s" % (
+        uuid, host, int(port), q, urllib.parse.quote(text))
 
 def _vless_reality_at(host, port, uuid, stream, flow="", label=None):
     rs = stream.get("realitySettings") or {}
@@ -202,6 +215,15 @@ def _ru_links(uuid, item=_MISSING):
             "encryption": "none", "security": "tls", "sni": sni, "fp": "chrome",
             "type": "ws", "host": sni, "path": item.get("path") or "/",
         }
+    elif mode == "xhttp":
+        if not sni or not item.get("encryption"):
+            return []
+        params = {
+            "encryption": item["encryption"], "security": "tls", "sni": sni,
+            "fp": "chrome", "type": "xhttp", "host": sni,
+            "path": item.get("path") or "/", "alpn": "h2",
+            "mode": item.get("xhttp_mode") or "packet-up",
+        }
     else:
         if not item.get("public_key"):
             return []
@@ -228,7 +250,6 @@ def _ru_links(uuid, item=_MISSING):
         out.append("vless://%s@%s:%d?%s#%s" % (uuid, host, port, q, urllib.parse.quote(label)))
     return out
 
-
 def _ru_link(uuid):
     found = _ru_links(uuid)
     return found[0] if found else None
@@ -238,6 +259,10 @@ RU_GAME_LABELS = {
     "vless": "\U0001F1F7\U0001F1FA VLESS",
     "vmess": "\U0001F1F7\U0001F1FA VMess",
     "trojan": "\U0001F1F7\U0001F1FA Trojan",
+    "vless_encryption": "\U0001F1F7\U0001F1FA VLESS",
+    "vlessenc": "\U0001F1F7\U0001F1FA VLESS",
+    "vless_flow": "\U0001F1F7\U0001F1FA VLESS",
+    "flow": "\U0001F1F7\U0001F1FA VLESS",
 }
 
 
@@ -295,9 +320,9 @@ def _ru_game_links(uuid, item=_MISSING):
     out = []
     for game in games:
         path = game.get("path")
-        if not path:
-            continue
         proto = (game.get("protocol") or "vless").lower()
+        if not path and proto not in ("vless_flow", "flow"):
+            continue
         label = game.get("label") or RU_GAME_LABELS.get(proto, RU_GAME_LABELS["vless"])
         if proto == "vmess":
             payload = {
@@ -318,6 +343,27 @@ def _ru_game_links(uuid, item=_MISSING):
             out.append("trojan://%s@%s:443?%s#%s" % (
                 uuid, host, q, urllib.parse.quote(label)))
             continue
+        if proto in ("vless_encryption", "vlessenc"):
+            encryption = game.get("encryption") or ""
+            if not encryption:
+                continue
+            params = {
+                "encryption": encryption, "security": "tls", "sni": sni,
+                "fp": "chrome", "type": "xhttp", "host": sni,
+                "path": path, "alpn": "h2",
+                "mode": game.get("mode") or "packet-up",
+            }
+            q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
+            out.append("vless://%s@%s:443?%s#%s" % (
+                uuid, host, q, urllib.parse.quote(label)))
+            continue
+        if proto in ("vless_flow", "flow"):
+            port = game.get("public_port") or game.get("out_port") or 4449
+            seed = game.get("testseed") or [900, 500, 900, 256]
+            out.append(_vless_flow_tls_at(
+                host, port, uuid, sni, game.get("flow") or REALITY_FLOW,
+                seed, label=label))
+            continue
         params = {
             "encryption": "none", "security": "tls", "sni": sni, "fp": "chrome",
             "type": "ws", "host": sni, "path": path, "alpn": "http/1.1",
@@ -325,7 +371,6 @@ def _ru_game_links(uuid, item=_MISSING):
         q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote, safe="")
         out.append("vless://%s@%s:443?%s#%s" % (uuid, host, q, urllib.parse.quote(label)))
     return out
-
 
 def _ru_hy2_links(items=_MISSING):
     if items is _MISSING:
@@ -444,18 +489,52 @@ def build_links(inbounds, enc, uuid, flow="", allow=None, singbox=_MISSING, via_
         singbox = _load_singbox()
     links = {}
     if 2053 in inbounds and uuid and (allow is None or 2053 in allow):
-        links[2053] = _vmess(2053, uuid, inbounds[2053]["stream"], tls_name=TLS_NAME, out_port=443, host=via_host)
-    if 2088 in inbounds and uuid and enc.get("2088") and (allow is None or 2088 in allow):
-        links[2088] = _vless_ws(2088, uuid, inbounds[2088]["stream"], enc["2088"]["enc"], tls_name=TLS_NAME, out_port=443, host=via_host)
-    if 2092 in inbounds and uuid and (allow is None or 2092 in allow):
-        links[2092] = _trojan_ws_tls443(uuid, inbounds[2092]["stream"], TLS_NAME, host=via_host)
+        info = inbounds[2053]
+        stream = info["stream"]
+        if info.get("protocol") == "vless" and stream.get("network") == "xhttp":
+            pair = enc.get("2053") or {}
+            if pair.get("enc"):
+                links[2053] = _vless_xhttp(
+                    2053, uuid, stream, TLS_NAME, out_port=443, host=via_host,
+                    encryption=pair["enc"], label="\U0001F1E9\U0001F1EA VLESS")
+        else:
+            links[2053] = _vmess(
+                2053, uuid, stream, tls_name=TLS_NAME, out_port=443, host=via_host)
+    if 2088 in inbounds and uuid and (allow is None or 2088 in allow):
+        info = inbounds[2088]
+        stream = info["stream"]
+        pair = enc.get("2088") or {}
+        if info.get("protocol") == "vless" and stream.get("network") == "xhttp":
+            if pair.get("enc"):
+                links[2088] = _vless_xhttp(
+                    2088, uuid, stream, TLS_NAME, out_port=443, host=via_host,
+                    encryption=pair["enc"])
+        elif pair.get("enc"):
+            links[2088] = _vless_ws(
+                2088, uuid, stream, pair["enc"], tls_name=TLS_NAME,
+                out_port=443, host=via_host)
+    if 2092 in inbounds and 2095 not in inbounds and uuid and (allow is None or 2092 in allow):
+        links[2092] = _trojan_ws_tls443(
+            uuid, inbounds[2092]["stream"], TLS_NAME, host=via_host)
     if 2094 in inbounds and uuid and (allow is None or 2094 in allow):
         links[2094] = _vless_reality_at(
             via_host or ORIGIN_HOST, 2094, uuid, inbounds[2094]["stream"], flow=flow or REALITY_FLOW,
             label=LABELS.get(2094))
+    if 2095 in inbounds and uuid and (allow is None or 2095 in allow):
+        info = inbounds[2095]
+        stream = info["stream"]
+        if info.get("protocol") == "vless" and stream.get("network") in ("tcp", "raw"):
+            tls = stream.get("tlsSettings") or {}
+            settings = info.get("settings") or {}
+            links[2095] = _vless_flow_tls_at(
+                via_host or _vpn_addr(), 2095, uuid,
+                tls.get("serverName") or TLS_NAME, flow or REALITY_FLOW,
+                settings.get("testseed") or [900, 500, 900, 256],
+                label="\U0001F1E9\U0001F1EA VLESS")
     if 2106 in inbounds and uuid and (allow is None or 2106 in allow):
-        links[2106] = _vless_xhttp(2106, uuid, inbounds[2106]["stream"], TLS_NAME,
-                                   out_port=443, host=via_host)
+        links[2106] = _vless_xhttp(
+            2106, uuid, inbounds[2106]["stream"], TLS_NAME,
+            out_port=443, host=via_host)
     if links:
         h = _hysteria2(2097, singbox, host=via_host)
         if h:
@@ -466,7 +545,6 @@ def build_links(inbounds, enc, uuid, flow="", allow=None, singbox=_MISSING, via_
     for p in DROP_PORTS:
         links.pop(p, None)
     return links
-
 
 def order(items):
     return [items[p] for p in MAIN_ORDER if p in items]
@@ -495,7 +573,7 @@ def ports_for_sub_id(con, sub_id):
     return ports
 
 
-DE_VIA_RU_PORT_MAP = {2053: 4444, 2088: 4443, 2092: 4445, 2106: 4446,
+DE_VIA_RU_PORT_MAP = {2053: 4444, 2088: 4443, 2092: 4445, 2095: 4445, 2106: 4446,
                       2094: 4447, 2096: 2096, 2097: 2097}
 
 

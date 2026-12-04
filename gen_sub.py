@@ -27,13 +27,20 @@ def _sync_enc(inbounds, enc):
     changed = False
     con = sqlite3.connect(XUI_DB, timeout=30)
     try:
-        for port in (2088,):
+        for port in (2053, 2088):
             info = inbounds.get(port)
-            if not info:
+            if not info or info.get("protocol") != "vless":
+                continue
+            if (info.get("stream") or {}).get("network") != "xhttp":
                 continue
             cur_dec = info["settings"].get("decryption") or ""
             saved = enc.get(str(port)) or {}
-            if saved.get("dec") == cur_dec and saved.get("enc"):
+            valid = (
+                cur_dec.startswith("mlkem768x25519plus.")
+                and saved.get("dec") == cur_dec
+                and str(saved.get("enc") or "").startswith("mlkem768x25519plus.")
+            )
+            if valid:
                 continue
             dec, enc_s = _gen_pair()
             info["settings"]["decryption"] = dec
@@ -49,7 +56,6 @@ def _sync_enc(inbounds, enc):
             json.dump(enc, f)
         os.replace(links.ENC_FILE + ".tmp", links.ENC_FILE)
     return changed
-
 
 def main():
     enc = links.load_enc()

@@ -2,7 +2,7 @@ import json
 import os
 import sqlite3
 
-from links import TLS_NAME, WHITELIST_DE_SNIS, WHITELIST_RU_SNIS
+from links import TLS_NAME, WHITELIST_DE_SNIS, WHITELIST_RU_SNIS, load_enc
 from subs import PUBLIC_PORTS
 
 XUI_DB = "/etc/x-ui/x-ui.db"
@@ -25,32 +25,62 @@ def validate():
             if p not in ports:
                 problems.append("нет inbound на порту %d" % p)
 
-        for port in (2088,):
+        enc = load_enc()
+        for port in (2053, 2088):
             if port not in ports:
                 continue
-            row = con.execute("select settings from inbounds where port=?", (port,)).fetchone()
+            row = con.execute(
+                "select protocol, settings, stream_settings from inbounds where port=?",
+                (port,),
+            ).fetchone()
             try:
-                s = json.loads(row["settings"])
+                settings = json.loads(row["settings"])
+                stream = json.loads(row["stream_settings"])
             except Exception:
-                problems.append("порт %d: битый json в settings" % port)
+                problems.append("порт %d: битый json в настройках" % port)
                 continue
-            if not s.get("decryption"):
+            if row["protocol"] != "vless":
+                problems.append("порт %d: протокол должен быть VLESS" % port)
+            if (stream.get("network") or "") != "xhttp":
+                problems.append("порт %d: транспорт должен быть XHTTP" % port)
+            decryption = settings.get("decryption") or ""
+            pair = enc.get(str(port)) or {}
+            if not decryption or decryption == "none":
                 problems.append("порт %d: пустой decryption" % port)
-
+            if (pair.get("dec") != decryption
+                    or not str(pair.get("enc") or "").startswith("mlkem768x25519plus.")):
+                problems.append("порт %d: нет соответствующей пары VLESS Encryption" % port)
+        if 2092 in ports:
+            problems.append("порт 2092: Trojan inbound всё ещё включён")
+        if 2095 in ports:
+            row = con.execute(
+                "select protocol, stream_settings from inbounds where port=2095"
+            ).fetchone()
+            try:
+                stream = json.loads(row["stream_settings"])
+            except Exception:
+                problems.append("порт 2095: битый json в stream_settings")
+            else:
+                if row["protocol"] != "vless":
+                    problems.append("порт 2095: протокол должен быть VLESS")
+                if (stream.get("network") or "") not in ("tcp", "raw"):
+                    problems.append("порт 2095: транспорт должен быть RAW/TCP")
+                if stream.get("security") != "tls":
+                    problems.append("порт 2095: требуется TLS")
         bad_flow = con.execute(
             "select count(*) from client_inbounds ci join inbounds i on i.id=ci.inbound_id "
-            "where i.port=2094 and (ci.flow_override is null or ci.flow_override!='xtls-rprx-vision')"
+            "where i.port in (2094,2095) and (ci.flow_override is null or ci.flow_override!='xtls-rprx-vision')"
         ).fetchone()[0]
         if bad_flow:
-            problems.append("порт 2094: у %d клиентов нет flow xtls-rprx-vision" % bad_flow)
+            problems.append("порты 2094/2095: у %d клиентов нет flow xtls-rprx-vision" % bad_flow)
 
         bad_client_flow = con.execute(
             "select count(*) from clients c join client_inbounds ci on ci.client_id=c.id "
-            "join inbounds i on i.id=ci.inbound_id where i.port=2094 "
+            "join inbounds i on i.id=ci.inbound_id where i.port in (2094,2095) "
             "and (c.flow is null or c.flow!='xtls-rprx-vision')"
         ).fetchone()[0]
         if bad_client_flow:
-            problems.append("порт 2094: у %d клиентов пустой flow в clients" % bad_client_flow)
+            problems.append("порты 2094/2095: у %d клиентов пустой flow в clients" % bad_client_flow)
 
         row = con.execute("select stream_settings from inbounds where port=2094").fetchone()
         if row:

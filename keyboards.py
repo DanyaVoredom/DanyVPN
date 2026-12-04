@@ -48,7 +48,7 @@ def sub_kb(has_mtg=False):
         [InlineKeyboardButton(text="Инструкции и приложения", url=config.SITE_URL)],
     ]
     if has_mtg:
-        rows.append([InlineKeyboardButton(text="Проверить прокси", callback_data="menu:mtgcheck")])
+        rows.append([InlineKeyboardButton(text="Прокси Telegram", callback_data="menu:mtgcheck")])
     rows.append([InlineKeyboardButton(text="Мои устройства", callback_data="menu:devices")])
     rows.append([InlineKeyboardButton(text="Поддержать проект", callback_data="menu:donate")])
     rows.append([InlineKeyboardButton(text="Назад", callback_data="menu:start")])

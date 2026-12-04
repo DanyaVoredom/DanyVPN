@@ -38,6 +38,47 @@ class ConfigTest(unittest.TestCase):
             config.ADMIN_IDS = old_admins
 
 
+class XrayUpdateTest(unittest.TestCase):
+    def test_parse_version(self):
+        from deploy.update_xray import parse_version
+
+        self.assertEqual(parse_version("Xray 26.11.9 (build)"), (26, 11, 9))
+        self.assertEqual(parse_version("v27.1"), (27, 1))
+        with self.assertRaises(ValueError):
+            parse_version("unknown")
+
+    def test_release_info(self):
+        from deploy.update_xray import release_info
+
+        release = release_info({
+            "tag_name": "v26.11.9",
+            "draft": False,
+            "prerelease": False,
+            "assets": [{
+                "name": "Xray-linux-64.zip",
+                "size": 100,
+                "digest": "sha256:" + "a" * 64,
+            }],
+        })
+        self.assertEqual(release["version"], (26, 11, 9))
+        self.assertEqual(release["size"], 100)
+        self.assertEqual(
+            release["url"],
+            "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip",
+        )
+        with self.assertRaises(ValueError):
+            release_info({
+                "tag_name": "v26.11.9",
+                "draft": False,
+                "prerelease": False,
+                "assets": [{
+                    "name": "Xray-linux-64.zip",
+                    "size": 100,
+                    "digest": "",
+                }],
+            })
+
+
 class AccessTest(unittest.TestCase):
     def test_private(self):
         import access
@@ -103,6 +144,83 @@ class HelperTest(unittest.TestCase):
         self.assertIn("/s/", text)
         self.assertIn("Скопируй", text)
 
+    def test_mtg_targets_include_ru_fallback(self):
+        old = (
+            config.MTG_SERVER,
+            config.MTG_PORT,
+            config.MTG_DOMAIN,
+            config.MTG_RU_SERVER,
+            config.MTG_RU_PORT,
+            config.MTG_RU_DOMAIN,
+        )
+        try:
+            config.MTG_SERVER = "185.105.117.230"
+            config.MTG_PORT = "4448"
+            config.MTG_DOMAIN = "vpn.yukino.my"
+            config.MTG_RU_SERVER = "37.114.46.113"
+            config.MTG_RU_PORT = "8443"
+            config.MTG_RU_DOMAIN = "game.37.114.46.113.sslip.io"
+            self.assertEqual(
+                self.bot._mtg_targets(),
+                [
+                    ("Основной", "185.105.117.230", "4448",
+                     "vpn.yukino.my"),
+                    ("Запасной", "37.114.46.113", "8443",
+                     "game.37.114.46.113.sslip.io"),
+                ],
+            )
+        finally:
+            (
+                config.MTG_SERVER,
+                config.MTG_PORT,
+                config.MTG_DOMAIN,
+                config.MTG_RU_SERVER,
+                config.MTG_RU_PORT,
+                config.MTG_RU_DOMAIN,
+            ) = old
+
+    def test_sub_text_returns_both_telegram_proxy_links(self):
+        old = (
+            config.MTG_SERVER,
+            config.MTG_PORT,
+            config.MTG_DOMAIN,
+            config.MTG_RU_SERVER,
+            config.MTG_RU_PORT,
+            config.MTG_RU_DOMAIN,
+            self.bot._allowed,
+            self.bot.mtproxy.link,
+        )
+        calls = []
+        try:
+            config.MTG_SERVER = "185.105.117.230"
+            config.MTG_PORT = "4448"
+            config.MTG_DOMAIN = "vpn.yukino.my"
+            config.MTG_RU_SERVER = "37.114.46.113"
+            config.MTG_RU_PORT = "8443"
+            config.MTG_RU_DOMAIN = "game.37.114.46.113.sslip.io"
+            self.bot._allowed = lambda _tg_id: True
+
+            def fake_link(server, port, tg_id, domain):
+                calls.append((server, port, tg_id, domain))
+                return "proxy://%s:%s/%s" % (server, port, domain)
+
+            self.bot.mtproxy.link = fake_link
+            text = asyncio.run(self.bot.sub_text(777, "sub-id"))
+            self.assertIn("proxy://185.105.117.230:4448/vpn.yukino.my", text)
+            self.assertIn("proxy://37.114.46.113:8443/game.37.114.46.113.sslip.io", text)
+            self.assertEqual([call[2] for call in calls], [777, 777])
+        finally:
+            (
+                config.MTG_SERVER,
+                config.MTG_PORT,
+                config.MTG_DOMAIN,
+                config.MTG_RU_SERVER,
+                config.MTG_RU_PORT,
+                config.MTG_RU_DOMAIN,
+                self.bot._allowed,
+                self.bot.mtproxy.link,
+            ) = old
+
     def test_start_kb(self):
         import keyboards as kb
         rows = kb.start_kb(False).inline_keyboard
@@ -114,6 +232,11 @@ class HelperTest(unittest.TestCase):
         self.assertNotIn("Админка", texts)
         admin_texts = [b.text for r in kb.start_kb(True).inline_keyboard for b in r]
         self.assertIn("Админка", admin_texts)
+
+    def test_subscription_keyboard_exposes_telegram_proxy_links(self):
+        import keyboards as kb
+        texts = [button.text for row in kb.sub_kb(True).inline_keyboard for button in row]
+        self.assertIn("Прокси Telegram", texts)
 
 
 class MonitorTest(unittest.TestCase):
@@ -194,7 +317,7 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(self.monitor.label_of("dns:plain"), "DNS plain")
         self.assertEqual(self.monitor.label_of("ru:host"), "RU хост")
         self.assertEqual(self.monitor.label_of("ru:svc:caddy"), "RU сервис Caddy RU")
-        self.assertEqual(self.monitor.label_of("ru:tcp:2101"), "RU порт 2101 (вход RU)")
+        self.assertEqual(self.monitor.label_of("ru:tcp:2101"), "RU порт 2101 (RU VLESS XHTTP)")
         self.assertEqual(self.monitor.label_of("disk"), "диск")
 
     def test_connection_limits_match_shiroapi_guard(self):
@@ -300,6 +423,27 @@ class MonitorTest(unittest.TestCase):
             self.assertEqual(labels["exit:wl_ru:%s" % sni],
                              "%s - %s" % (links.WHITELIST_LABEL, sni))
 
+    def test_exit_picks_vless_migrations(self):
+        ru = self.monitor.IP_RU
+        de = self.monitor.IP_DE
+        links = [
+            "vless://u@%s:4445?type=tcp&security=tls&flow=xtls-rprx-vision&testseed=900%%2C500%%2C900%%2C256" % ru,
+            "vless://u@%s:4449?type=tcp&security=tls&flow=xtls-rprx-vision&testseed=900%%2C500%%2C900%%2C256" % ru,
+            "vless://u@%s:4444?type=xhttp&security=tls&encryption=mlkem-test&path=%%2Fvm" % ru,
+            "vless://u@%s:443?type=xhttp&security=tls&encryption=mlkem-test&path=%%2Fgm" % ru,
+            "vless://u@%s:443?type=xhttp&security=tls&encryption=mlkem-test&path=%%2Fru" % ru,
+            "vless://u@%s:443?type=xhttp&security=tls&path=%%2Fxh" % ru,
+        ]
+        got = {pick[0]: pick[3] for pick in self.monitor._exit_picks(links)}
+        self.assertEqual(got, {
+            "exit:de_flow": de,
+            "exit:ru_flow": ru,
+            "exit:de_vless_enc": de,
+            "exit:ru_vless_enc": ru,
+            "exit:ru_vless": ru,
+            "exit:ru_xhttp": ru,
+        })
+
     def test_state_migration(self):
         import json
         import tempfile
@@ -369,6 +513,66 @@ class LinksTest(unittest.TestCase):
         self.assertIn("alpn=http%2F1.1", one)
         many = self.links._ru_links("uuid-1")
         self.assertEqual(len(many), 1)
+
+    def test_ru_xhttp_encryption_and_flow_profiles(self):
+        import urllib.parse
+
+        encryption = "mlkem768x25519plus.native.0rtt.clientkey"
+        self._write_ru({
+            "mode": "xhttp", "port": 2101, "host": "185.105.117.230",
+            "sni": "vpn.yukino.my", "path": "/ru", "alt_port": 443,
+            "encryption": encryption, "label": "\U0001F1F7\U0001F1FA VLESS",
+            "games": [
+                {"port": 2103, "path": "/gm", "protocol": "vless_encryption",
+                 "encryption": encryption},
+                {"port": 2104, "path": "/gt", "protocol": "vless_flow",
+                 "public_port": 4449, "testseed": [900, 500, 900, 256]},
+            ],
+        })
+        base = self.links._ru_links("uuid-1")[0]
+        base_q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(base).query))
+        self.assertEqual(urllib.parse.urlsplit(base).port, 443)
+        self.assertEqual(base_q["type"], "xhttp")
+        self.assertEqual(base_q["path"], "/ru")
+        self.assertEqual(base_q["encryption"], encryption)
+
+        games = self.links._ru_game_links("uuid-1")
+        self.assertEqual(len(games), 2)
+        enc_q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(games[0]).query))
+        self.assertEqual(urllib.parse.urlsplit(games[0]).port, 443)
+        self.assertEqual(enc_q["type"], "xhttp")
+        self.assertEqual(enc_q["path"], "/gm")
+        self.assertEqual(enc_q["encryption"], encryption)
+        flow_q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(games[1]).query))
+        self.assertEqual(urllib.parse.urlsplit(games[1]).port, 4449)
+        self.assertEqual(flow_q["type"], "tcp")
+        self.assertEqual(flow_q["security"], "tls")
+        self.assertEqual(flow_q["flow"], "xtls-rprx-vision")
+        self.assertEqual(flow_q["testseed"], "900,500,900,256")
+
+    def test_de_vless_flow_profile_via_ru(self):
+        import urllib.parse
+        inbounds = {
+            2095: {
+                "protocol": "vless",
+                "settings": {"testseed": [900, 500, 900, 256]},
+                "stream": {
+                    "network": "tcp", "security": "tls",
+                    "tlsSettings": {"serverName": self.links.TLS_NAME},
+                },
+            },
+        }
+        out = self.links.de_via_ru_links(inbounds, {}, "uuid-1", allow={2095})
+        self.assertEqual(len(out), 1)
+        parsed = urllib.parse.urlsplit(out[0])
+        query = dict(urllib.parse.parse_qsl(parsed.query))
+        self.assertEqual(parsed.hostname, self.links.RU_HOST)
+        self.assertEqual(parsed.port, 4445)
+        self.assertEqual(parsed.scheme, "vless")
+        self.assertEqual(query["security"], "tls")
+        self.assertEqual(query["flow"], "xtls-rprx-vision")
+        self.assertEqual(query["testseed"], "900,500,900,256")
+        self.assertEqual(query["sni"], self.links.TLS_NAME)
 
     def test_ru_reality_link(self):
         self._write_ru({
@@ -599,6 +803,146 @@ class LinksTest(unittest.TestCase):
         self.assertEqual(self.links.own_links(inbounds, enc, "uuid-1", allow=set()),
                          out[8:15] + out[15 + n_de:])
 
+    def test_own_links_migration_happ_profiles(self):
+        import json
+        import urllib.parse
+        import happ
+
+        ru_host = self.links.RU_HOST
+        de_flag = "\U0001F1E9\U0001F1EA "
+        ru_flag = "\U0001F1F7\U0001F1FA "
+        encryption = "mlkem768x25519plus.native.0rtt.clientkey"
+        self._write_ru({
+            "mode": "xhttp",
+            "port": 2101,
+            "host": ru_host,
+            "sni": "vpn.yukino.my",
+            "path": "/ru",
+            "alt_port": 443,
+            "encryption": encryption,
+            "label": ru_flag + "VLESS",
+            "reality": {
+                "port": 2102,
+                "public_key": "ru-pk",
+                "short_id": "cd",
+                "server_names": ["vpn.yukino.my"] + self.links.WHITELIST_RU_SNIS,
+            },
+            "xhttp": {"port": 2106, "path": "/xh", "mode": "packet-up"},
+            "games": [
+                {
+                    "port": 2103,
+                    "path": "/gm",
+                    "protocol": "vless_encryption",
+                    "decryption": "mlkem768x25519plus.native.600s.serverkey",
+                    "encryption": encryption,
+                },
+                {
+                    "port": 2104,
+                    "protocol": "vless_flow",
+                    "public_port": 4449,
+                    "testseed": [900, 500, 900, 256],
+                },
+            ],
+        })
+        with open(self.links.RU_HY2_FILE, "w", encoding="utf-8") as f:
+            json.dump([
+                {"port": 2111, "server": ru_host, "password": "ru-hy2",
+                 "sni": "vpn.yukino.my", "label": ru_flag + "Hysteria2"},
+                {"type": "tuic", "port": 2112, "server": ru_host,
+                 "uuid": "ru-tuic", "password": "ru-p", "sni": "vpn.yukino.my",
+                 "label": ru_flag + "TUIC"},
+            ], f)
+        with open(self.links.SINGBOX, "w", encoding="utf-8") as f:
+            json.dump({"inbounds": [
+                {"type": "hysteria2", "listen_port": 2097,
+                 "users": [{"password": "de-hy2"}],
+                 "tls": {"server_name": self.links.TLS_NAME}},
+                {"type": "tuic", "listen_port": 2096,
+                 "users": [{"uuid": "de-tuic", "password": "de-p"}],
+                 "tls": {"server_name": self.links.TLS_NAME}},
+            ]}, f)
+        inbounds = {
+            2053: {"protocol": "vless", "stream": {
+                "network": "xhttp", "xhttpSettings": {"path": "/vm", "mode": "packet-up"},
+            }},
+            2088: {"protocol": "vless", "stream": {
+                "network": "xhttp", "xhttpSettings": {"path": "/vl", "mode": "packet-up"},
+            }},
+            2094: {"protocol": "vless", "stream": {"realitySettings": {
+                "serverNames": [self.links.TLS_NAME] + self.links.WHITELIST_DE_SNIS,
+                "shortIds": ["ab"], "publicKey": "de-pk",
+            }}},
+            2095: {"protocol": "vless", "settings": {"testseed": [900, 500, 900, 256]},
+                   "stream": {"network": "tcp", "security": "tls",
+                              "tlsSettings": {"serverName": self.links.TLS_NAME}}},
+            2106: {"protocol": "vless", "stream": {
+                "network": "xhttp", "xhttpSettings": {"path": "/xh", "mode": "packet-up"},
+            }},
+        }
+        enc = {
+            "2053": {"enc": encryption},
+            "2088": {"enc": encryption},
+        }
+        out = self.links.own_links(inbounds, enc, "uuid-1", allow=set(inbounds))
+        self.assertEqual(len(out), 23)
+        self.assertEqual(
+            [urllib.parse.unquote(link.rsplit("#", 1)[-1]) for link in out[-8:]],
+            ["%s - %s" % (self.links.WHITELIST_LABEL, sni)
+             for sni in self.links.WHITELIST_DE_SNIS + self.links.WHITELIST_RU_SNIS],
+        )
+        docs = json.loads(happ.subscription(out))
+        self.assertEqual(len(docs), 26)
+        self.assertEqual(
+            [doc["remarks"] for doc in docs[:4]],
+            ["Авто - Все", "Авто - Россия", "Авто - Германия", "Авто - Обход глушилок"],
+        )
+        self.assertEqual(docs[4]["remarks"], happ.ADBLOCK_AUTO)
+        self.assertEqual(len(docs[4]["outbounds"]) - 3, 20)
+        profile_docs = docs[5:]
+        adblock_hy2 = next(
+            doc for doc in profile_docs
+            if doc["remarks"] == self.links.DE_HY2_ADBLOCK_LABEL
+        )
+        self.assertEqual(
+            adblock_hy2["dns"]["servers"],
+            [{"address": happ.ADBLOCK_DOH, "skipFallback": False}],
+        )
+        self.assertEqual(adblock_hy2["routing"]["rules"][0]["outboundTag"], "dns-out")
+        flow_docs = [
+            doc for doc in profile_docs
+            if any(
+                (proxy.get("settings") or {}).get("flow")
+                and (proxy.get("streamSettings") or {}).get("security") == "tls"
+                for proxy in doc["outbounds"]
+            )
+        ]
+        self.assertEqual(len(flow_docs), 2)
+        self.assertEqual(
+            [proxy["settings"]["testseed"] for doc in flow_docs for proxy in doc["outbounds"]
+             if ((proxy.get("settings") or {}).get("flow")
+                 and (proxy.get("streamSettings") or {}).get("security") == "tls")],
+            [[900, 500, 900, 256], [900, 500, 900, 256]],
+        )
+        encrypted_docs = [
+            doc for doc in profile_docs
+            if any(str((proxy.get("settings") or {}).get("encryption") or "").startswith(
+                "mlkem768x25519plus.") for proxy in doc["outbounds"])
+        ]
+        self.assertEqual(len(encrypted_docs), 4)
+        xhttp_paths = [
+            (proxy.get("streamSettings") or {}).get("xhttpSettings", {}).get("path")
+            for doc in profile_docs for proxy in doc["outbounds"]
+            if (proxy.get("streamSettings") or {}).get("network") == "xhttp"
+        ]
+        self.assertEqual(xhttp_paths.count("/vm"), 1)
+        self.assertEqual(xhttp_paths.count("/vl"), 1)
+        self.assertEqual(xhttp_paths.count("/ru"), 1)
+        self.assertEqual(xhttp_paths.count("/gm"), 1)
+        self.assertEqual(xhttp_paths.count("/xh"), 2)
+        self.assertEqual(len(docs[1]["outbounds"]) - 2, 10)
+        self.assertEqual(len(docs[2]["outbounds"]) - 2, 10)
+        self.assertEqual(len(docs[3]["outbounds"]) - 2, 8)
+
     def test_own_links_respect_allow(self):
         import base64
         import json
@@ -754,25 +1098,45 @@ class XuiValidateTest(unittest.TestCase):
             "create table client_inbounds (client_id integer, inbound_id integer, "
             "flow_override text);"
         )
-        for port in (2053, 2092, 2106):
-            con.execute("insert into inbounds values (?,?, 'x','r','{}','{}',1)",
-                        (port, port))
-        con.execute("insert into inbounds values (2088,2088,'x','r','{}',?,1)",
-                    ('{"decryption":"none"}',))
+        pair_values = {
+            2053: {"decryption": "mlkem768x25519plus.native.600s.test2053"},
+            2088: {"decryption": "mlkem768x25519plus.native.600s.test2088"},
+        }
+        for port, settings in pair_values.items():
+            con.execute(
+                "insert into inbounds values (?,?, 'vless','r',?,?,1)",
+                (port, port, json.dumps({"network": "xhttp"}), json.dumps(settings)),
+            )
+        con.execute("insert into inbounds values (2092,2092,'trojan','r','{}','{}',0)")
+        con.execute("insert into inbounds values (2106,2106,'vless','r','{}','{}',1)")
         con.execute("insert into inbounds values (5,2094,'vless','r',?,'{}',1)",
                     (json.dumps(stream),))
+        con.execute(
+            "insert into inbounds values (6,2095,'vless','r',?, ?,1)",
+            (json.dumps({"network": "tcp", "security": "tls"}),
+             json.dumps({"clients": [{"id": "u", "flow": "xtls-rprx-vision"}]})),
+        )
         con.execute("insert into clients values (1,'a','u','xtls-rprx-vision',1)")
         con.execute("insert into client_inbounds values (1,5,'xtls-rprx-vision')")
+        con.execute("insert into client_inbounds values (1,6,'xtls-rprx-vision')")
         con.commit()
         con.close()
         return path
 
     def test_validate(self):
+        import json
         import shutil
         import tempfile
         import links
         import xui_validate
         tmp = tempfile.mkdtemp()
+        old_enc_file = links.ENC_FILE
+        links.ENC_FILE = os.path.join(tmp, "vlessenc.json")
+        with open(links.ENC_FILE, "w", encoding="utf-8") as f:
+            json.dump({
+                "2053": {"dec": "mlkem768x25519plus.native.600s.test2053", "enc": "mlkem768x25519plus.native.0rtt.test2053"},
+                "2088": {"dec": "mlkem768x25519plus.native.600s.test2088", "enc": "mlkem768x25519plus.native.0rtt.test2088"},
+            }, f)
         old_db = xui_validate.XUI_DB
         old_secret = xui_validate.RU_SECRET
         try:
@@ -801,6 +1165,7 @@ class XuiValidateTest(unittest.TestCase):
         finally:
             xui_validate.XUI_DB = old_db
             xui_validate.RU_SECRET = old_secret
+            links.ENC_FILE = old_enc_file
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_validate_ru_secret(self):
@@ -810,6 +1175,13 @@ class XuiValidateTest(unittest.TestCase):
         import links
         import xui_validate
         tmp = tempfile.mkdtemp()
+        old_enc_file = links.ENC_FILE
+        links.ENC_FILE = os.path.join(tmp, "vlessenc.json")
+        with open(links.ENC_FILE, "w", encoding="utf-8") as f:
+            json.dump({
+                "2053": {"dec": "mlkem768x25519plus.native.600s.test2053", "enc": "mlkem768x25519plus.native.0rtt.test2053"},
+                "2088": {"dec": "mlkem768x25519plus.native.600s.test2088", "enc": "mlkem768x25519plus.native.0rtt.test2088"},
+            }, f)
         old_db, old_secret = xui_validate.XUI_DB, xui_validate.RU_SECRET
         secret = os.path.join(tmp, "ru_reality.json")
         try:
@@ -831,7 +1203,162 @@ class XuiValidateTest(unittest.TestCase):
         finally:
             xui_validate.XUI_DB = old_db
             xui_validate.RU_SECRET = old_secret
+            links.ENC_FILE = old_enc_file
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+class RuRealityConfigTest(unittest.TestCase):
+    def test_build_migrated_config(self):
+        import json
+        import sqlite3
+        import tempfile
+        from deploy import ru_reality
+
+        with tempfile.TemporaryDirectory() as tmp:
+            secret_path = os.path.join(tmp, "ru_reality.json")
+            db_path = os.path.join(tmp, "xui.db")
+            with open(secret_path, "w", encoding="utf-8") as f:
+                json.dump({
+                    "port": 2101,
+                    "mode": "xhttp",
+                    "sni": "vpn.yukino.my",
+                    "path": "/ru",
+                    "certificate": "/tmp/server.crt",
+                    "key": "/tmp/server.key",
+                    "decryption": "mlkem768x25519plus.native.600s.serverkey",
+                    "games": [
+                        {
+                            "port": 2103,
+                            "path": "/gm",
+                            "protocol": "vless_encryption",
+                            "decryption": "mlkem768x25519plus.native.600s.gamekey",
+                            "encryption": "mlkem768x25519plus.native.0rtt.clientkey",
+                        },
+                        {
+                            "port": 2104,
+                            "protocol": "vless_flow",
+                            "flow": "xtls-rprx-vision",
+                            "testseed": [900, 500, 900, 256],
+                        },
+                    ],
+                }, f)
+            con = sqlite3.connect(db_path)
+            con.execute(
+                "create table clients (id integer, uuid text, email text, enable integer)"
+            )
+            con.execute("insert into clients values (1,'uuid-1','client-1',1)")
+            con.commit()
+            con.close()
+
+            old_secret, old_db = ru_reality.SECRETS, ru_reality.DB
+            ru_reality.SECRETS, ru_reality.DB = secret_path, db_path
+            try:
+                config = json.loads(ru_reality.build_config())
+            finally:
+                ru_reality.SECRETS, ru_reality.DB = old_secret, old_db
+
+        inbounds = {inbound["port"]: inbound for inbound in config["inbounds"]}
+        self.assertEqual(inbounds[2101]["protocol"], "vless")
+        self.assertEqual(inbounds[2101]["streamSettings"]["network"], "xhttp")
+        self.assertEqual(inbounds[2101]["streamSettings"]["xhttpSettings"]["path"], "/ru")
+        self.assertEqual(
+            inbounds[2101]["settings"]["decryption"],
+            "mlkem768x25519plus.native.600s.serverkey",
+        )
+        self.assertEqual(inbounds[2103]["streamSettings"]["network"], "xhttp")
+        self.assertEqual(inbounds[2103]["streamSettings"]["xhttpSettings"]["path"], "/gm")
+        self.assertEqual(inbounds[2103]["settings"]["decryption"],
+                         "mlkem768x25519plus.native.600s.gamekey")
+        self.assertEqual(inbounds[2104]["streamSettings"]["network"], "tcp")
+        self.assertEqual(inbounds[2104]["streamSettings"]["security"], "tls")
+        self.assertEqual(
+            inbounds[2104]["settings"]["clients"][0]["testseed"],
+            [900, 500, 900, 256],
+        )
+
+    def test_flow_relay_disabled_returns_pair(self):
+        import json
+        import tempfile
+        from deploy import ru_reality
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ru_reality.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"games": []}, f)
+            old = ru_reality.SECRETS
+            ru_reality.SECRETS = path
+            try:
+                self.assertEqual(ru_reality.sync_flow_relay(), (False, False))
+            finally:
+                ru_reality.SECRETS = old
+
+    def test_de_flow_relay_sync_is_gated_by_inbound(self):
+        import json
+        import sqlite3
+        import tempfile
+        from subprocess import CompletedProcess
+        from unittest.mock import call, patch
+        from deploy import ru_reality
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = os.path.join(tmp, "xui.db")
+            unit_path = os.path.join(tmp, "relay.service")
+            with open(unit_path, "w", encoding="utf-8") as f:
+                f.write("new relay unit\n")
+            con = sqlite3.connect(db_path)
+            con.execute(
+                "create table inbounds (port integer, enable integer, protocol text, "
+                "stream_settings text)"
+            )
+            con.execute(
+                "insert into inbounds values (2095,1,'vless',?)",
+                (json.dumps({"network": "tcp", "security": "tls"}),),
+            )
+            con.commit()
+            con.close()
+
+            old_db, old_unit = ru_reality.DB, ru_reality.DE_FLOW_RELAY_UNIT
+            ru_reality.DB, ru_reality.DE_FLOW_RELAY_UNIT = db_path, unit_path
+            responses = [
+                CompletedProcess([], 0, "old relay unit\n", ""),
+                CompletedProcess([], 0, "", ""),
+                CompletedProcess([], 0, "", ""),
+                CompletedProcess([], 0, "active\n", ""),
+                CompletedProcess([], 0, "", ""),
+            ]
+            try:
+                with patch.object(ru_reality, "remote", side_effect=responses) as remote:
+                    self.assertEqual(ru_reality.sync_de_flow_relay(), (True, True))
+                self.assertEqual(remote.call_args_list[0], call(
+                    "cat %s 2>/dev/null" % ru_reality.DE_FLOW_RELAY_REMOTE_UNIT))
+                self.assertEqual(remote.call_args_list[-1], call(
+                    "systemctl restart %s" % ru_reality.DE_FLOW_RELAY_SERVICE))
+            finally:
+                ru_reality.DB, ru_reality.DE_FLOW_RELAY_UNIT = old_db, old_unit
+
+    def test_de_flow_relay_is_not_installed_without_inbound(self):
+        import sqlite3
+        import tempfile
+        from unittest.mock import patch
+        from deploy import ru_reality
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = os.path.join(tmp, "xui.db")
+            con = sqlite3.connect(db_path)
+            con.execute(
+                "create table inbounds (port integer, enable integer, protocol text, "
+                "stream_settings text)"
+            )
+            con.commit()
+            con.close()
+            old = ru_reality.DB
+            ru_reality.DB = db_path
+            try:
+                with patch.object(ru_reality, "remote") as remote:
+                    self.assertEqual(ru_reality.sync_de_flow_relay(), (False, False))
+                remote.assert_not_called()
+            finally:
+                ru_reality.DB = old
 
 
 class WebTest(unittest.TestCase):
@@ -1011,6 +1538,10 @@ class HappTest(unittest.TestCase):
             ],
         )
         self.assertEqual(docs[0]["dns"]["servers"][0]["address"], "8.8.8.8")
+        self.assertNotIn(
+            {"tag": "dns-out", "protocol": "dns", "settings": {}},
+            docs[0]["outbounds"],
+        )
 
     def test_hysteria_adblock_link_is_a_separate_filtered_profile(self):
         import json
@@ -1048,6 +1579,16 @@ class HappTest(unittest.TestCase):
         self.assertEqual(stream["xhttpSettings"]["path"], "/xh")
         self.assertEqual(stream["xhttpSettings"]["mode"], "packet-up")
         self.assertEqual(stream["tlsSettings"]["serverName"], "a.b")
+
+    def test_vless_flow_testseed(self):
+        import happ
+        link = ("vless://u@1.2.3.4:4449?encryption=none&security=tls&type=tcp"
+                "&sni=a.b&flow=xtls-rprx-vision&testseed=900%2C500%2C900%2C256#Flow")
+        proxy = happ._vless(link)
+        self.assertEqual(proxy["settings"]["flow"], "xtls-rprx-vision")
+        self.assertEqual(proxy["settings"]["testseed"], [900, 500, 900, 256])
+        invalid = link.replace("900%2C500%2C900%2C256", "1%2C2")
+        self.assertIsNone(happ._vless(invalid))
 
     def test_hy2_obfs_mask(self):
         import json

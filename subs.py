@@ -9,9 +9,9 @@ import uuid
 import access
 
 XUI_DB = "/etc/x-ui/x-ui.db"
-REALITY_PORT = 2094
 REALITY_FLOW = "xtls-rprx-vision"
-PUBLIC_PORTS = (2053, 2088, 2092, 2094, 2106)
+FLOW_PORTS = (2094, 2095)
+PUBLIC_PORTS = (2053, 2088, 2094, 2095, 2106)
 logger = logging.getLogger("danyvpn.subs")
 _client_lock = threading.Lock()
 _restart_lock = threading.Lock()
@@ -50,13 +50,13 @@ def _sync_inbounds(con, client_id, inbounds=None):
     if inbounds is None:
         inbounds = _public_inbounds(con)
     for iid, port in inbounds:
-        fo = REALITY_FLOW if port == REALITY_PORT else ""
+        fo = REALITY_FLOW if port in FLOW_PORTS else ""
         cur = con.execute(
             "insert or ignore into client_inbounds (client_id, inbound_id, flow_override, created_at) values (?,?,?,?)",
             (client_id, iid, fo, now),
         )
         added += cur.rowcount
-        if port == REALITY_PORT:
+        if port in FLOW_PORTS:
             con.execute(
                 "update client_inbounds set flow_override=? where client_id=? and inbound_id=? and (flow_override is null or flow_override<>?)",
                 (REALITY_FLOW, client_id, iid, REALITY_FLOW),
@@ -72,8 +72,8 @@ def sync_all_inbounds():
         for row in con.execute("select id from clients where enable=1"):
             added += _sync_inbounds(con, row[0], inbounds)
         con.execute(
-            "update clients set flow=? where id in (select client_id from client_inbounds ci join inbounds i on i.id=ci.inbound_id where i.port=?) and (flow is null or flow<>?)",
-            (REALITY_FLOW, REALITY_PORT, REALITY_FLOW),
+            "update clients set flow=? where id in (select client_id from client_inbounds ci join inbounds i on i.id=ci.inbound_id where i.port in (?,?)) and (flow is null or flow<>?)",
+            (REALITY_FLOW, *FLOW_PORTS, REALITY_FLOW),
         )
         con.commit()
         return added
