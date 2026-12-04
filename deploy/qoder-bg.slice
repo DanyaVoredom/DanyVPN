@@ -1,0 +1,7 @@
+[Unit]
+Description=QoderWork background CPU quota
+
+[Slice]
+CPUAccounting=true
+CPUQuota=100%
+CPUWeight=50
