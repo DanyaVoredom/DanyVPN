@@ -21,6 +21,12 @@ XRAY = "/usr/local/x-ui/bin/xray-linux-amd64"
 CADDY_DIR = "/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/vpn.yukino.my"
 CERT_DIR = "/etc/sing-box/caddy"
 CERT_FILES = ("vpn.yukino.my.crt", "vpn.yukino.my.key")
+DE_CERT = (
+    "/var/lib/caddy/.local/share/caddy/certificates/"
+    "acme-v02.api.letsencrypt.org-directory/game.37.114.46.113.sslip.io/"
+    "game.37.114.46.113.sslip.io.crt"
+)
+DE_CERT_STAMP = os.path.join(BASE, "data", "de_cert_mtime")
 RELAY_SCRIPT = os.path.join(BASE, "deploy", "danyvpn-tgrelay.sh")
 RELAY_UNIT = os.path.join(BASE, "deploy", "danyvpn-tgrelay.service")
 RELAY_REMOTE_SCRIPT = "/usr/local/bin/danyvpn-tgrelay"
@@ -105,6 +111,32 @@ def sync_certs():
         )
     r = remote("; ".join(parts) + "; echo $a")
     return r.stdout.strip().endswith("1")
+
+
+def sync_de_cert():
+    try:
+        mtime = int(os.stat(DE_CERT).st_mtime)
+    except OSError as e:
+        print("DE certificate stat failed: %s" % e)
+        return False
+    try:
+        with open(DE_CERT_STAMP, encoding="utf-8") as f:
+            old = f.read().strip()
+    except OSError:
+        old = ""
+    if old == str(mtime):
+        return False
+    r = subprocess.run(
+        ["systemctl", "restart", "x-ui"], capture_output=True, text=True, timeout=60
+    )
+    if r.returncode:
+        print("x-ui restart failed: %s" % r.stderr.strip())
+        return None
+    os.makedirs(os.path.dirname(DE_CERT_STAMP), exist_ok=True)
+    with open(DE_CERT_STAMP + ".tmp", "w", encoding="utf-8") as f:
+        f.write(str(mtime) + "\n")
+    os.replace(DE_CERT_STAMP + ".tmp", DE_CERT_STAMP)
+    return True
 
 
 def sync_relay():
@@ -313,6 +345,9 @@ def main():
     with open(UNIT, encoding="utf-8") as f:
         unit = f.read()
     cert_changed = sync_certs()
+    de_cert_changed = sync_de_cert()
+    if de_cert_changed is None:
+        return 1
     conf = build_config()
     cur_conf = remote("cat %s 2>/dev/null" % REMOTE_CONF).stdout
     cur_unit = remote("cat %s 2>/dev/null" % REMOTE_UNIT).stdout
@@ -364,13 +399,14 @@ def main():
             print("sing-box restart failed: %s" % r.stderr.strip())
             return 1
     print(
-        "config_changed=%s unit_changed=%s cert_changed=%s "
+        "config_changed=%s unit_changed=%s cert_changed=%s de_cert_changed=%s "
         "relay_script=%s relay_unit=%s relay_active=%s "
         "de_flow_relay_changed=%s de_flow_relay_active=%s active=%s"
         % (
             conf_changed,
             unit_changed,
             cert_changed,
+            de_cert_changed,
             relay_script_changed,
             relay_unit_changed,
             relay_active,

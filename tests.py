@@ -1173,6 +1173,38 @@ class RuRealityConfigTest(unittest.TestCase):
         self.assertNotIn(2103, inbounds)
         self.assertNotIn(2106, inbounds)
 
+    def test_de_cert_restart_only_on_change(self):
+        import tempfile
+        import time
+        from subprocess import CompletedProcess
+        from unittest.mock import patch
+        from deploy import ru_reality
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cert = os.path.join(tmp, "cert.crt")
+            with open(cert, "w", encoding="utf-8") as f:
+                f.write("x")
+            old_cert = ru_reality.DE_CERT
+            old_stamp = ru_reality.DE_CERT_STAMP
+            ru_reality.DE_CERT = cert
+            ru_reality.DE_CERT_STAMP = os.path.join(tmp, "data", "stamp")
+            try:
+                with patch.object(
+                    ru_reality.subprocess,
+                    "run",
+                    return_value=CompletedProcess([], 0, "", ""),
+                ) as run:
+                    self.assertTrue(ru_reality.sync_de_cert())
+                    self.assertFalse(ru_reality.sync_de_cert())
+                    self.assertEqual(run.call_count, 1)
+                    stamp = os.stat(cert).st_mtime + 10
+                    os.utime(cert, (stamp, stamp))
+                    self.assertTrue(ru_reality.sync_de_cert())
+                    self.assertEqual(run.call_count, 2)
+            finally:
+                ru_reality.DE_CERT = old_cert
+                ru_reality.DE_CERT_STAMP = old_stamp
+
     def test_secret_problems(self):
         import json
         import tempfile
