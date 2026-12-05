@@ -26,12 +26,25 @@ for port in 2097 2111 2112; do
         done
     done
 done
-# These Docker ports are fronted by Caddy on 127.0.0.1; direct public access is not needed.
+# Caddy-only Docker ports; direct public access is not needed. Host ports 8000/8088/8089
+# are not Docker, so they need INPUT rules with the same source allowlist.
 if iptables -S DOCKER-USER >/dev/null 2>&1; then
-    for port in 8000 8085 8088 8089 8095; do
+    for port in 8085 8095; do
         iptables -C DOCKER-USER -p tcp -m conntrack --ctorigdstport "$port" \
             -j DROP 2>/dev/null \
             || iptables -I DOCKER-USER 1 -p tcp -m conntrack --ctorigdstport "$port" -j DROP
+    done
+    for src in 172.16.0.0/12 10.10.10.1 185.105.117.230; do
+        iptables -C DOCKER-USER -s "$src" -j ACCEPT 2>/dev/null \
+            || iptables -I DOCKER-USER 1 -s "$src" -j ACCEPT
+    done
+    for port in 8000 8088 8089; do
+        iptables -C INPUT -p tcp --dport "$port" -j DROP 2>/dev/null \
+            || iptables -I INPUT 1 -p tcp --dport "$port" -j DROP
+        for src in 127.0.0.1 10.10.10.1 185.105.117.230; do
+            iptables -C INPUT -p tcp --dport "$port" -s "$src" -j ACCEPT 2>/dev/null \
+                || iptables -I INPUT 1 -p tcp --dport "$port" -s "$src" -j ACCEPT
+        done
     done
 fi
 if ip link show ens3 >/dev/null 2>&1; then
