@@ -356,6 +356,15 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(
             self.monitor.label_of("ru:tcp:2101"), "RU порт 2101 (RU VLESS)"
         )
+        self.assertEqual(self.monitor.label_of("ru:disk"), "RU диск")
+        self.assertEqual(self.monitor.label_of("ru:mem"), "RU память")
+        self.assertEqual(self.monitor.label_of("ru:load"), "RU нагрузка")
+        self.assertEqual(self.monitor.label_of("ru:nat:tgrelay"), "RU DNAT Telegram")
+        self.assertEqual(self.monitor.label_of("ru:cert"), "сертификат RU")
+        self.assertEqual(self.monitor.label_of("ru:ntp"), "NTP RU")
+        self.assertEqual(self.monitor.label_of("bind:2094"), "привязка порта 2094")
+        self.assertEqual(self.monitor.label_of("ntp:de"), "NTP de")
+        self.assertEqual(self.monitor.label_of("cert:ru"), "сертификат RU")
         self.assertEqual(self.monitor.label_of("disk"), "диск")
 
     def test_connection_limits_match_shiroapi_guard(self):
@@ -975,24 +984,33 @@ class XuiValidateTest(unittest.TestCase):
         con = sqlite3.connect(path)
         con.executescript(
             "create table inbounds (id integer, port integer, protocol text, remark text, "
-            "stream_settings text, settings text, enable integer);"
+            "stream_settings text, settings text, enable integer, listen text);"
             "create table clients (id integer, email text, uuid text, flow text, "
             "enable integer);"
             "create table client_inbounds (client_id integer, inbound_id integer, "
             "flow_override text);"
         )
         con.execute(
-            "insert into inbounds values (1,2088,'vless','r',?, '{}',1)",
+            "insert into inbounds (id,port,protocol,remark,stream_settings,settings,enable,listen) "
+            "values (1,2088,'vless','r',?, '{}',1,'127.0.0.1')",
             (json.dumps({"network": "ws"}),),
         )
-        con.execute("insert into inbounds values (2,2092,'trojan','r','{}','{}',0)")
-        con.execute("insert into inbounds values (3,2106,'vless','r','{}','{}',0)")
         con.execute(
-            "insert into inbounds values (5,2094,'vless','r',?,'{}',1)",
+            "insert into inbounds (id,port,protocol,remark,stream_settings,settings,enable,listen) "
+            "values (2,2092,'trojan','r','{}','{}',0,'127.0.0.1')"
+        )
+        con.execute(
+            "insert into inbounds (id,port,protocol,remark,stream_settings,settings,enable,listen) "
+            "values (3,2106,'vless','r','{}','{}',0,'127.0.0.1')"
+        )
+        con.execute(
+            "insert into inbounds (id,port,protocol,remark,stream_settings,settings,enable,listen) "
+            "values (5,2094,'vless','r',?,'{}',1,'10.10.10.2')",
             (json.dumps(stream),),
         )
         con.execute(
-            "insert into inbounds values (6,2095,'vless','r',?, ?,1)",
+            "insert into inbounds (id,port,protocol,remark,stream_settings,settings,enable,listen) "
+            "values (6,2095,'vless','r',?, ?,1,'10.10.10.2')",
             (
                 json.dumps({"network": "tcp", "security": "tls"}),
                 json.dumps({"clients": [{"id": "u", "flow": "xtls-rprx-vision"}]}),
@@ -1049,6 +1067,17 @@ class XuiValidateTest(unittest.TestCase):
             xui_validate.XUI_DB = self._db(tmp, bad_sni)
             problems = xui_validate.validate()
             self.assertTrue(any(links.TLS_NAME in p for p in problems))
+
+            import sqlite3
+
+            bad_bind = self._db(tmp, good)
+            con = sqlite3.connect(bad_bind)
+            con.execute("update inbounds set listen='0.0.0.0' where port=2094")
+            con.commit()
+            con.close()
+            xui_validate.XUI_DB = bad_bind
+            problems = xui_validate.validate()
+            self.assertTrue(any("2094" in p and "listen" in p for p in problems))
         finally:
             xui_validate.XUI_DB = old_db
             xui_validate.RU_SECRET = old_secret
@@ -1549,7 +1578,7 @@ class ConnectionReliabilityTest(unittest.TestCase):
         import monitor
 
         stdout = (
-            "active\ninactive\nactive\nactive\n"
+            "active\ninactive\nactive\nactive\nactive\n"
             "LISTEN 0 10 [::]:443 [::]:*\n"
             "LISTEN 0 10 127.0.0.1:9999 127.0.0.1:2101\n"
         )
@@ -1562,6 +1591,69 @@ class ConnectionReliabilityTest(unittest.TestCase):
         self.assertTrue(state["ru:tcp:443"])
         self.assertFalse(state["ru:tcp:2101"])
         self.assertFalse(state["ru:svc:sing-box"])
+        self.assertTrue(state["ru:svc:danyvpn-qos"])
+
+    def test_ru_metrics(self):
+        import subprocess
+        from unittest.mock import patch
+        import monitor
+
+        stdout = (
+            "/dev/vda1 1000000 700000 200000 78% /\n"
+            "__FREE__\n"
+            "              total        used        free      shared  buff/cache   available\n"
+            "Mem:            715         400         100           1         200         250\n"
+            "__LOAD__\n"
+            "0.5 0.4 0.3 1/100 12345\n"
+            "__NAT__\n"
+            "nat=0\n"
+            "__CERT__\n"
+            "notAfter=Dec 31 00:00:00 2026 GMT\n"
+            "__NTP__\n"
+            "yes\n"
+        )
+        with patch.object(
+            monitor, "_ssh", return_value=subprocess.CompletedProcess([], 0, stdout, "")
+        ):
+            state, problems = monitor._ru_metrics()
+        self.assertEqual(problems, [])
+        self.assertTrue(state["ru:disk"])
+        self.assertTrue(state["ru:mem"])
+        self.assertTrue(state["ru:load"])
+        self.assertTrue(state["ru:nat:tgrelay"])
+        self.assertTrue(state["ru:cert"])
+        self.assertTrue(state["ru:ntp"])
+
+    def test_bind_check(self):
+        from unittest.mock import patch
+        import monitor
+
+        text = (
+            "tcp LISTEN 0 4096 127.0.0.1:2088 0.0.0.0:* users\n"
+            "tcp LISTEN 0 4096 10.10.10.2:2094 0.0.0.0:* users\n"
+            "tcp LISTEN 0 4096 10.10.10.2:2095 0.0.0.0:* users\n"
+            "udp UNCONN 0 0 10.10.10.2:2096 0.0.0.0:* users\n"
+            "udp UNCONN 0 0 10.10.10.2:2097 0.0.0.0:* users\n"
+            "tcp LISTEN 0 100 10.10.10.2:8443 0.0.0.0:* users\n"
+        )
+        with patch.object(monitor, "_run", return_value=(0, text)):
+            state, problems = monitor._bind_check()
+        self.assertEqual(problems, [])
+        self.assertTrue(all(state.values()))
+        bad = text.replace("10.10.10.2:2094", "0.0.0.0:2094")
+        with patch.object(monitor, "_run", return_value=(0, bad)):
+            state, problems = monitor._bind_check()
+        self.assertFalse(state["bind:2094"])
+        self.assertEqual(len(problems), 1)
+
+    def test_de_ntp(self):
+        from unittest.mock import patch
+        import monitor
+
+        with patch.object(monitor, "_run", return_value=(0, "yes")):
+            self.assertTrue(monitor._de_ntp())
+        with patch.object(monitor, "_run", return_value=(0, "no")):
+            self.assertFalse(monitor._de_ntp())
 
     def test_exit_probe_uses_stdin_and_verified_timings(self):
         import json

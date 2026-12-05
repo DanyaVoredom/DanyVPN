@@ -1,0 +1,7 @@
+[Unit]
+Description=Reapply DanyVPN QoS rules
+After=danyvpn-qos.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/systemctl restart danyvpn-qos.service

@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodic DanyVPN QoS refresh
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+Unit=danyvpn-qos-refresh.service
+
+[Install]
+WantedBy=timers.target

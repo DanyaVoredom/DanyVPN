@@ -19,6 +19,18 @@ STATE_FILE = "/opt/DanyVPN/data/monitor_state.json"
 ALERT_FILE = "/opt/DanyVPN/data/monitor_alerts.json"
 ALERT_STRIKES = 2
 SUB_MIN_ENTRIES = 3
+RU_DISK_MIN_FREE_PCT = 10
+RU_MEM_MIN_FREE_PCT = 10
+RU_LOAD_MAX = 6.0
+RU_CERT_MIN_DAYS = 14
+BIND_EXPECT = {
+    2088: "127.0.0.1",
+    2094: "10.10.10.2",
+    2095: "10.10.10.2",
+    2096: "10.10.10.2",
+    2097: "10.10.10.2",
+    8443: "10.10.10.2",
+}
 RU_HOST = "root@10.10.10.1"
 RU_KEY = "/root/.ssh/id_suicide"
 RU_KNOWN_HOSTS = os.path.join(
@@ -41,6 +53,7 @@ RU_SERVICES = {
     "sing-box": "sing-box RU",
     "caddy": "Caddy RU",
     "danyvpn-tgrelay": "TG релей RU",
+    "danyvpn-qos": "QoS RU",
 }
 RU_PORTS = {
     443: "Caddy RU",
@@ -59,6 +72,8 @@ SERVICES = {
     "mtprotoproxy": "MTProto прокси",
     "danyvpn": "бот",
     "danyvpn-web": "веб-фронт",
+    "danyvpn-qos": "QoS",
+    "danyvpn-qos.timer": "QoS таймер",
     "docker": "Docker",
     "ssh": "SSH",
     "fail2ban": "fail2ban",
@@ -297,6 +312,121 @@ def _ru_checks():
         if not ok:
             problems.append("RU порт %d (%s)" % (port, label))
     return state, problems
+
+
+def _ru_metrics():
+    command = (
+        "df -P / | tail -1; echo __FREE__; free -m; echo __LOAD__; cat /proc/loadavg; "
+        "echo __NAT__; iptables -t nat -C PREROUTING -p tcp --dport 4448 "
+        "-j DNAT --to-destination 10.10.10.2:8443; echo nat=$?; "
+        "echo __CERT__; openssl x509 -in /etc/sing-box/caddy/vpn.yukino.my.crt "
+        "-noout -enddate 2>/dev/null || echo nocert; "
+        "echo __NTP__; timedatectl show -p NTPSynchronized --value 2>/dev/null || echo unknown"
+    )
+    try:
+        r = _ssh([command], timeout=25)
+    except Exception:
+        return {}, ["RU метрики недоступны"]
+    parts = {"df": []}
+    current = "df"
+    markers = {
+        "__FREE__": "free",
+        "__LOAD__": "load",
+        "__NAT__": "nat",
+        "__CERT__": "cert",
+        "__NTP__": "ntp",
+    }
+    for line in r.stdout.splitlines():
+        line = line.strip()
+        if line in markers:
+            current = markers[line]
+            parts.setdefault(current, [])
+        else:
+            parts.setdefault(current, []).append(line)
+
+    state = {}
+    problems = []
+    try:
+        fields = parts.get("df", [""])[0].split()
+        total = int(fields[1])
+        avail = int(fields[3])
+        free_pct = avail * 100.0 / (total or 1)
+        state["ru:disk"] = free_pct >= RU_DISK_MIN_FREE_PCT
+        if not state["ru:disk"]:
+            problems.append("RU диск: свободно %.1f%%" % free_pct)
+    except Exception:
+        state["ru:disk"] = False
+        problems.append("RU диск: не удалось прочитать df")
+    try:
+        mem_line = next(
+            line for line in parts.get("free", []) if line.startswith("Mem:")
+        )
+        values = mem_line.split()[1:]
+        total = int(values[0])
+        avail = int(values[5])
+        avail_pct = avail * 100.0 / (total or 1)
+        state["ru:mem"] = avail_pct >= RU_MEM_MIN_FREE_PCT
+        if not state["ru:mem"]:
+            problems.append("RU память: свободно %.0f%%" % avail_pct)
+    except Exception:
+        state["ru:mem"] = False
+        problems.append("RU память: не удалось прочитать free")
+    try:
+        load1 = float(parts.get("load", [""])[0].split()[0])
+        state["ru:load"] = load1 <= RU_LOAD_MAX
+        if not state["ru:load"]:
+            problems.append("RU нагрузка: %.1f" % load1)
+    except Exception:
+        state["ru:load"] = False
+        problems.append("RU нагрузка: не удалось прочитать loadavg")
+    nat_lines = parts.get("nat", [])
+    state["ru:nat:tgrelay"] = bool(nat_lines) and nat_lines[-1] == "nat=0"
+    if not state["ru:nat:tgrelay"]:
+        problems.append("RU DNAT Telegram 4448 отсутствует")
+    cert_lines = parts.get("cert", [])
+    try:
+        value = cert_lines[0].split("=", 1)[1]
+        left = (ssl.cert_time_to_seconds(value) - time.time()) / 86400
+        state["ru:cert"] = left >= RU_CERT_MIN_DAYS
+        if not state["ru:cert"]:
+            problems.append("RU сертификат: осталось %.0f дн" % left)
+    except Exception:
+        state["ru:cert"] = False
+        problems.append("RU сертификат: не удалось прочитать")
+    ntp = parts.get("ntp", [""])[0].strip()
+    state["ru:ntp"] = ntp == "yes"
+    if not state["ru:ntp"]:
+        problems.append("RU NTP не синхронизирован")
+    return state, problems
+
+
+def _bind_check():
+    rc, out = _run(["ss", "-lntup"])
+    state = {}
+    problems = []
+    if rc != 0:
+        return {"bind:all": False}, ["bind: ss недоступен"]
+    locals_ = []
+    for line in out.splitlines():
+        fields = line.split()
+        if len(fields) >= 5:
+            locals_.append(fields[4])
+    for port, host in BIND_EXPECT.items():
+        exact = "%s:%d" % (host, port)
+        public = ("0.0.0.0:%d" % port, "*:%d" % port, "[::]:%d" % port)
+        found = any(value == exact for value in locals_)
+        exposed = any(value in public for value in locals_)
+        ok = found and not exposed
+        state["bind:%d" % port] = ok
+        if not ok:
+            problems.append("привязка порта %d: ожидался %s" % (port, host))
+    return state, problems
+
+
+def _de_ntp():
+    rc, out = _run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"])
+    ok = rc == 0 and out.strip() == "yes"
+    return ok
 
 
 def _sub_url():
@@ -623,6 +753,9 @@ def _gather():
     ru_state, ru_problems = _ru_checks()
     state.update(ru_state)
     problems.extend(ru_problems)
+    ru_metric_state, ru_metric_problems = _ru_metrics()
+    state.update(ru_metric_state)
+    problems.extend(ru_metric_problems)
 
     service_items = list(SERVICES.items())
     for (name, label), ok in zip(
@@ -655,6 +788,10 @@ def _gather():
         if not ok:
             problems.append("udp %d (%s)" % (port, label))
 
+    bind_state, bind_problems = _bind_check()
+    state.update(bind_state)
+    problems.extend(bind_problems)
+
     http_items = list(HTTP_CHECKS.items())
     for (label, url), ok in zip(
         http_items, _map(lambda item: _http_ok(item[1]), http_items)
@@ -667,6 +804,9 @@ def _gather():
     state["cert:tls"] = cert_ok
     if not cert_ok:
         problems.append(cert_text)
+    state["ntp:de"] = _de_ntp()
+    if not state["ntp:de"]:
+        problems.append("DE NTP не синхронизирован")
 
     slow = _map(
         lambda fn: fn(),
@@ -865,6 +1005,14 @@ def label_of(key):
     if kind == "ru":
         if name == "host":
             return "RU хост"
+        if name in ("disk", "mem", "load"):
+            return {"disk": "RU диск", "mem": "RU память", "load": "RU нагрузка"}[name]
+        if name.startswith("nat:"):
+            return "RU DNAT Telegram"
+        if name == "cert" or name.startswith("cert:"):
+            return "сертификат RU"
+        if name == "ntp" or name.startswith("ntp:"):
+            return "NTP RU"
         sub, value = name.split(":", 1)
         if sub == "svc":
             return "RU сервис " + RU_SERVICES.get(value, value)
@@ -872,7 +1020,11 @@ def label_of(key):
             return "RU порт %s (%s)" % (value, RU_PORTS.get(int(value), ""))
         return "RU " + name
     if kind == "cert":
-        return "сертификат TLS"
+        return "сертификат RU" if name == "ru" else "сертификат TLS"
+    if kind == "bind":
+        return "привязка порта " + name
+    if kind == "ntp":
+        return "NTP " + name
     if kind == "de":
         return {
             "load": "DE нагрузка",

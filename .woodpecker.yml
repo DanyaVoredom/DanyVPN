@@ -5,6 +5,16 @@ steps:
       - pip install --no-cache-dir -r requirements.txt
       - python -m compileall -q .
       - python -m unittest tests
+  shellcheck:
+    image: koalaman/shellcheck:stable
+    commands:
+      - shellcheck deploy/*.sh
+  units:
+    image: debian:bookworm-slim
+    commands:
+      - apt-get update
+      - apt-get install -y systemd
+      - systemd-analyze verify deploy/*.service deploy/*.timer deploy/*.slice
 
 when:
   - event: [push, pull_request]

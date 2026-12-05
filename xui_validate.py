@@ -26,6 +26,16 @@ def validate():
         for p in PUBLIC_PORTS:
             if p not in ports:
                 problems.append("нет inbound на порту %d" % p)
+        for port, host in (
+            (2088, "127.0.0.1"),
+            (2094, "10.10.10.2"),
+            (2095, "10.10.10.2"),
+        ):
+            row = con.execute(
+                "select listen from inbounds where port=?", (port,)
+            ).fetchone()
+            if row and (row["listen"] or "") != host:
+                problems.append("порт %d: listen должен быть %s" % (port, host))
 
         if 2088 in ports:
             row = con.execute(
