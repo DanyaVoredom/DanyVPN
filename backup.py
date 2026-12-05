@@ -41,6 +41,15 @@ FILE_SOURCES = {
     "unit-danyvpn-backup-timer": "/etc/systemd/system/danyvpn-backup.timer",
     "unit-danyvpn-subgen": "/etc/systemd/system/danyvpn-subgen.service",
     "unit-danyvpn-subgen-timer": "/etc/systemd/system/danyvpn-subgen.timer",
+    "unit-danyvpn-qos": "/etc/systemd/system/danyvpn-qos.service",
+    "unit-danyvpn-qos-refresh": "/etc/systemd/system/danyvpn-qos-refresh.service",
+    "unit-danyvpn-qos-timer": "/etc/systemd/system/danyvpn-qos.timer",
+    "unit-danyvpn-bg-slice": "/etc/systemd/system/danyvpn-bg.slice",
+    "unit-qoder-bg-slice": "/etc/systemd/system/qoder-bg.slice",
+    "unit-gre-tunnel": "/etc/systemd/system/gre-tunnel.service",
+    "iptables-rules": "/etc/iptables/rules.v4",
+    "sysctl-buffers": "/etc/sysctl.d/99-z-danyvpn-buffers.conf",
+    "sysctl-net-tuning": "/etc/sysctl.d/99-net-tuning.conf",
     "unit-web-env": "/etc/systemd/system/danyvpn-web.service.d/env.conf",
     "unit-shiroapi-guard": "/etc/systemd/system/shiroapi-guard.service",
     "unit-shiroapi-guard-timer": "/etc/systemd/system/shiroapi-guard.timer",
@@ -68,7 +77,9 @@ def _checked(args, action, timeout):
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError("%s timed out" % action) from exc
     if result.returncode:
-        raise RuntimeError("%s failed: %s" % (action, result.stderr.decode(errors="replace")[:200]))
+        raise RuntimeError(
+            "%s failed: %s" % (action, result.stderr.decode(errors="replace")[:200])
+        )
 
 
 def _offsite(ts, files, stage):
@@ -81,45 +92,92 @@ def _offsite(ts, files, stage):
     if BACKUP_GPG_RECIPIENT:
         encrypted = archive.with_suffix(".gz.gpg")
         _checked(
-            ["gpg", "--batch", "--yes", "--trust-model", "always",
-             "--recipient", BACKUP_GPG_RECIPIENT, "--output", str(encrypted),
-             "--encrypt", str(archive)], "gpg", 60,
+            [
+                "gpg",
+                "--batch",
+                "--yes",
+                "--trust-model",
+                "always",
+                "--recipient",
+                BACKUP_GPG_RECIPIENT,
+                "--output",
+                str(encrypted),
+                "--encrypt",
+                str(archive),
+            ],
+            "gpg",
+            60,
         )
         archive.unlink()
         archive = encrypted
     archive.chmod(0o600)
-    ssh_opts = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-                "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2"]
+    ssh_opts = [
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "ServerAliveInterval=10",
+        "-o",
+        "ServerAliveCountMax=2",
+    ]
     if BACKUP_SSH_KEY:
         ssh_opts += ["-i", BACKUP_SSH_KEY]
     remote_path = "%s/%s" % (remote_dir.rstrip("/"), archive.name)
     pending = "%s/.%s.%s" % (remote_dir.rstrip("/"), archive.name, stage.name)
     try:
-        _checked(["scp", "-q", *ssh_opts, "--", str(archive), "%s:%s" % (host, pending)], "scp", 90)
         _checked(
-            ["ssh", *ssh_opts, "--", host, "chmod 600 %s && mv -f -- %s %s" %
-             (shlex.quote(pending), shlex.quote(pending), shlex.quote(remote_path))],
-            "publish", 30,
+            ["scp", "-q", *ssh_opts, "--", str(archive), "%s:%s" % (host, pending)],
+            "scp",
+            90,
+        )
+        _checked(
+            [
+                "ssh",
+                *ssh_opts,
+                "--",
+                host,
+                "chmod 600 %s && mv -f -- %s %s"
+                % (
+                    shlex.quote(pending),
+                    shlex.quote(pending),
+                    shlex.quote(remote_path),
+                ),
+            ],
+            "publish",
+            30,
         )
     except (OSError, RuntimeError):
         try:
-            _checked(["ssh", *ssh_opts, "--", host, "rm -f -- " + shlex.quote(pending)],
-                     "cleanup", 15)
+            _checked(
+                ["ssh", *ssh_opts, "--", host, "rm -f -- " + shlex.quote(pending)],
+                "cleanup",
+                15,
+            )
         except (OSError, RuntimeError):
             pass
         raise
     _checked(
-        ["ssh", *ssh_opts, "--", host,
-         "find %s -maxdepth 1 -name 'offsite-*' -type f -mtime +%d -delete" %
-         (shlex.quote(remote_dir), KEEP)],
-        "remote retention", 30,
+        [
+            "ssh",
+            *ssh_opts,
+            "--",
+            host,
+            "find %s -maxdepth 1 -name 'offsite-*' -type f -mtime +%d -delete"
+            % (shlex.quote(remote_dir), KEEP),
+        ],
+        "remote retention",
+        30,
     )
 
 
 def _prune(dest):
     for name in list(SQLITE_SOURCES) + list(FILE_SOURCES):
-        files = [p for p in dest.glob(name + "-*")
-                 if re.match(r"^\d{8}-\d{6}", p.name[len(name) + 1:])]
+        files = [
+            p
+            for p in dest.glob(name + "-*")
+            if re.match(r"^\d{8}-\d{6}", p.name[len(name) + 1 :])
+        ]
         files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
         for path in files[KEEP:]:
             path.unlink()
