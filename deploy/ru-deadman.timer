@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodic DanyVPN dead man check
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+Unit=ru-deadman.service
+
+[Install]
+WantedBy=timers.target

@@ -26,6 +26,14 @@ for port in 2097 2111 2112; do
         done
     done
 done
+# These Docker ports are fronted by Caddy on 127.0.0.1; direct public access is not needed.
+if iptables -S DOCKER-USER >/dev/null 2>&1; then
+    for port in 8000 8085 8088 8089 8095; do
+        iptables -C DOCKER-USER -p tcp -m conntrack --ctorigdstport "$port" \
+            -j DROP 2>/dev/null \
+            || iptables -I DOCKER-USER 1 -p tcp -m conntrack --ctorigdstport "$port" -j DROP
+    done
+fi
 if ip link show ens3 >/dev/null 2>&1; then
     if ! tc qdisc show dev ens3 | grep -q "qdisc prio 1:" \
         || ! tc qdisc show dev ens3 | grep -q "fq_codel 10:" \

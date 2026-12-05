@@ -1,0 +1,9 @@
+[Unit]
+Description=Restore latest encrypted offsite backup and verify it
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/danyvpn-restore-test
+TimeoutStartSec=15min

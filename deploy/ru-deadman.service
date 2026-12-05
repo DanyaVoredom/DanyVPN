@@ -1,0 +1,9 @@
+[Unit]
+Description=Check DanyVPN public health from RU
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ru-deadman
+TimeoutStartSec=2min

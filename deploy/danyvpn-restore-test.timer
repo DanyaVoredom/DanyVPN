@@ -1,0 +1,10 @@
+[Unit]
+Description=Monthly DanyVPN backup restore test
+
+[Timer]
+OnCalendar=*-*-01 04:30:00
+Persistent=true
+Unit=danyvpn-restore-test.service
+
+[Install]
+WantedBy=timers.target

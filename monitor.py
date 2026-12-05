@@ -31,6 +31,7 @@ BIND_EXPECT = {
     2097: "10.10.10.2",
     8443: "10.10.10.2",
 }
+RESTORE_STATUS = "/opt/DanyVPN/data/restore_test.ok"
 RU_HOST = "root@10.10.10.1"
 RU_KEY = "/root/.ssh/id_suicide"
 RU_KNOWN_HOSTS = os.path.join(
@@ -54,6 +55,7 @@ RU_SERVICES = {
     "caddy": "Caddy RU",
     "danyvpn-tgrelay": "TG релей RU",
     "danyvpn-qos": "QoS RU",
+    "danyvpn-deadman.timer": "deadman RU",
 }
 RU_PORTS = {
     443: "Caddy RU",
@@ -74,6 +76,7 @@ SERVICES = {
     "danyvpn-web": "веб-фронт",
     "danyvpn-qos": "QoS",
     "danyvpn-qos.timer": "QoS таймер",
+    "danyvpn-restore-test.timer": "тест восстановления",
     "docker": "Docker",
     "ssh": "SSH",
     "fail2ban": "fail2ban",
@@ -429,6 +432,38 @@ def _de_ntp():
     return ok
 
 
+def _xui_check():
+    import xui_validate
+
+    problems = xui_validate.validate()
+    return not problems, problems
+
+
+def _qos_check():
+    rc, out = _run(["iptables", "-t", "mangle", "-S"])
+    return rc == 0 and "set-dscp 0x2e" in out and "set-mss 1360" in out
+
+
+def _ru_qos_check():
+    command = (
+        'tc qdisc show dev ens3 | grep -q "qdisc prio 1:" && '
+        'tc filter show dev ens3 parent 1: | grep -q "flowid 1:1" && '
+        'iptables -t mangle -S | grep -q "set-dscp 0x2e"'
+    )
+    try:
+        r = _ssh([command], timeout=15)
+    except Exception:
+        return False
+    return r.returncode == 0
+
+
+def _restore_check():
+    try:
+        return time.time() - os.path.getmtime(RESTORE_STATUS) <= 35 * 86400
+    except OSError:
+        return False
+
+
 def _sub_url():
     import config
 
@@ -756,6 +791,9 @@ def _gather():
     ru_metric_state, ru_metric_problems = _ru_metrics()
     state.update(ru_metric_state)
     problems.extend(ru_metric_problems)
+    state["ru:qos"] = _ru_qos_check()
+    if not state["ru:qos"]:
+        problems.append("RU QoS: prio/filter/DSCP не найдены")
 
     service_items = list(SERVICES.items())
     for (name, label), ok in zip(
@@ -807,6 +845,17 @@ def _gather():
     state["ntp:de"] = _de_ntp()
     if not state["ntp:de"]:
         problems.append("DE NTP не синхронизирован")
+    state["xui:valid"], xui_problems = _xui_check()
+    if not state["xui:valid"]:
+        problems.append(
+            "x-ui: " + (xui_problems[0] if xui_problems else "конфиг невалиден")
+        )
+    state["de:qos"] = _qos_check()
+    if not state["de:qos"]:
+        problems.append("DE QoS: DSCP/MSS не найдены")
+    state["backup:restore"] = _restore_check()
+    if not state["backup:restore"]:
+        problems.append("бэкап: нет свежего теста восстановления")
 
     slow = _map(
         lambda fn: fn(),
@@ -1007,6 +1056,8 @@ def label_of(key):
             return "RU хост"
         if name in ("disk", "mem", "load"):
             return {"disk": "RU диск", "mem": "RU память", "load": "RU нагрузка"}[name]
+        if name == "qos":
+            return "RU QoS"
         if name.startswith("nat:"):
             return "RU DNAT Telegram"
         if name == "cert" or name.startswith("cert:"):
@@ -1030,7 +1081,12 @@ def label_of(key):
             "load": "DE нагрузка",
             "mem": "DE память",
             "conns": "DE соединения",
+            "qos": "DE QoS",
         }.get(name, "DE " + name)
+    if kind == "xui":
+        return "x-ui конфиг"
+    if kind == "backup":
+        return "тест восстановления бэкапа"
     if kind == "exit":
         if name == "probe":
             return "проверки выходов из RU"

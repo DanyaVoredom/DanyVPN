@@ -365,6 +365,12 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(self.monitor.label_of("bind:2094"), "привязка порта 2094")
         self.assertEqual(self.monitor.label_of("ntp:de"), "NTP de")
         self.assertEqual(self.monitor.label_of("cert:ru"), "сертификат RU")
+        self.assertEqual(self.monitor.label_of("xui:valid"), "x-ui конфиг")
+        self.assertEqual(self.monitor.label_of("de:qos"), "DE QoS")
+        self.assertEqual(self.monitor.label_of("ru:qos"), "RU QoS")
+        self.assertEqual(
+            self.monitor.label_of("backup:restore"), "тест восстановления бэкапа"
+        )
         self.assertEqual(self.monitor.label_of("disk"), "диск")
 
     def test_connection_limits_match_shiroapi_guard(self):
@@ -1578,7 +1584,7 @@ class ConnectionReliabilityTest(unittest.TestCase):
         import monitor
 
         stdout = (
-            "active\ninactive\nactive\nactive\nactive\n"
+            "active\ninactive\nactive\nactive\nactive\nactive\n"
             "LISTEN 0 10 [::]:443 [::]:*\n"
             "LISTEN 0 10 127.0.0.1:9999 127.0.0.1:2101\n"
         )
@@ -1592,6 +1598,7 @@ class ConnectionReliabilityTest(unittest.TestCase):
         self.assertFalse(state["ru:tcp:2101"])
         self.assertFalse(state["ru:svc:sing-box"])
         self.assertTrue(state["ru:svc:danyvpn-qos"])
+        self.assertTrue(state["ru:svc:danyvpn-deadman.timer"])
 
     def test_ru_metrics(self):
         import subprocess
@@ -1654,6 +1661,60 @@ class ConnectionReliabilityTest(unittest.TestCase):
             self.assertTrue(monitor._de_ntp())
         with patch.object(monitor, "_run", return_value=(0, "no")):
             self.assertFalse(monitor._de_ntp())
+
+    def test_xui_check(self):
+        from unittest.mock import patch
+        import monitor
+        import xui_validate
+
+        with patch.object(xui_validate, "validate", return_value=[]):
+            self.assertEqual(monitor._xui_check(), (True, []))
+        with patch.object(xui_validate, "validate", return_value=["bad"]):
+            self.assertEqual(monitor._xui_check(), (False, ["bad"]))
+
+    def test_qos_check(self):
+        from unittest.mock import patch
+        import monitor
+
+        good = "--set-dscp 0x2e --set-mss 1360"
+        with patch.object(monitor, "_run", return_value=(0, good)):
+            self.assertTrue(monitor._qos_check())
+        with patch.object(monitor, "_run", return_value=(0, "")):
+            self.assertFalse(monitor._qos_check())
+
+    def test_ru_qos_check(self):
+        import subprocess
+        from unittest.mock import patch
+        import monitor
+
+        with patch.object(
+            monitor, "_ssh", return_value=subprocess.CompletedProcess([], 0, "", "")
+        ):
+            self.assertTrue(monitor._ru_qos_check())
+        with patch.object(
+            monitor, "_ssh", return_value=subprocess.CompletedProcess([], 1, "", "")
+        ):
+            self.assertFalse(monitor._ru_qos_check())
+
+    def test_restore_check(self):
+        import tempfile
+        import time
+        import monitor
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "restore_test.ok")
+            old = monitor.RESTORE_STATUS
+            monitor.RESTORE_STATUS = path
+            try:
+                self.assertFalse(monitor._restore_check())
+                with open(path, "w") as f:
+                    f.write("ok")
+                self.assertTrue(monitor._restore_check())
+                past = time.time() - 40 * 86400
+                os.utime(path, (past, past))
+                self.assertFalse(monitor._restore_check())
+            finally:
+                monitor.RESTORE_STATUS = old
 
     def test_exit_probe_uses_stdin_and_verified_timings(self):
         import json
