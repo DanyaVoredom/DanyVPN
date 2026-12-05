@@ -24,7 +24,7 @@ done
 if ip link show ens3 >/dev/null 2>&1; then
     tc qdisc replace dev ens3 root handle 1: prio bands 2 \
         priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
-    tc qdisc replace dev ens3 parent 1:1 handle 10: fq_codel
+    tc qdisc replace dev ens3 parent 1:1 handle 10: fq_codel target 2ms interval 50ms
     tc qdisc replace dev ens3 parent 1:2 handle 20: fq_codel
     tc filter replace dev ens3 parent 1: protocol ip prio 1 u32 \
         match ip tos 0xb8 0xff flowid 1:1
