@@ -15,7 +15,8 @@ for _ in 1 2 3; do
 done
 prev=$(cat "$state_file" 2>/dev/null || echo ok)
 send() {
-    curl -s -m 10 "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+    curl -s -m 10 --resolve "api.telegram.org:443:${TG_RESOLVE:-149.154.167.220}" \
+        "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
         --data-urlencode "chat_id=${TG_CHAT}" --data-urlencode "text=$1" \
         >/dev/null 2>&1 || true
 }

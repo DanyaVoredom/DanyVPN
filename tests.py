@@ -1598,7 +1598,7 @@ class ConnectionReliabilityTest(unittest.TestCase):
         self.assertFalse(state["ru:tcp:2101"])
         self.assertFalse(state["ru:svc:sing-box"])
         self.assertTrue(state["ru:svc:danyvpn-qos"])
-        self.assertTrue(state["ru:svc:danyvpn-deadman.timer"])
+        self.assertTrue(state["ru:svc:ru-deadman.timer"])
 
     def test_ru_metrics(self):
         import subprocess

@@ -55,7 +55,7 @@ RU_SERVICES = {
     "caddy": "Caddy RU",
     "danyvpn-tgrelay": "TG релей RU",
     "danyvpn-qos": "QoS RU",
-    "danyvpn-deadman.timer": "deadman RU",
+    "ru-deadman.timer": "deadman RU",
 }
 RU_PORTS = {
     443: "Caddy RU",
