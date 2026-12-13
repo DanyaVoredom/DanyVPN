@@ -3,12 +3,12 @@ Description=QoderWork background CPU quota
 
 [Slice]
 CPUAccounting=true
-CPUQuota=100%
-CPUWeight=50
+CPUQuota=50%
+CPUWeight=25
 IOAccounting=true
-IOWeight=50
+IOWeight=25
 MemoryAccounting=true
-MemoryHigh=1G
-MemoryMax=2G
+MemoryHigh=768M
+MemoryMax=1536M
 MemorySwapMax=0
-TasksMax=1024
+TasksMax=512
