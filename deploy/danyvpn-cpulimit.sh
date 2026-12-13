@@ -24,4 +24,8 @@ for pid in $(pgrep -f "/opt/QoderWork/"); do
         echo "$pid" >"$qcg" 2>/dev/null
     fi
 done
+for pid in $(pgrep -f "/root/.cache/ms-playwright/.*/chrome" 2>/dev/null); do
+    renice -n 19 -p "$pid" >/dev/null 2>&1
+    ionice -c 3 -p "$pid" >/dev/null 2>&1
+done
 exit 0
