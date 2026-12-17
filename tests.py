@@ -1615,7 +1615,7 @@ class ConnectionReliabilityTest(unittest.TestCase):
             "__NAT__\n"
             "nat=0\n"
             "__CERT__\n"
-            "notAfter=Dec 31 00:00:00 2026 GMT\n"
+            "notAfter=Dec 31 00:00:00 2099 GMT\n"
             "__NTP__\n"
             "yes\n"
         )

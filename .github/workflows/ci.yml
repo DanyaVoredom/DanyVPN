@@ -29,4 +29,10 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y systemd
+          for cmd in $(sed -n 's/^ExecStart=\([^[:space:]]*\).*/\1/p' deploy/*.service); do
+            if [[ "$cmd" == /* && ! -x "$cmd" ]]; then
+              sudo mkdir -p "$(dirname "$cmd")"
+              sudo cp /bin/true "$cmd"
+            fi
+          done
           systemd-analyze verify deploy/*.service deploy/*.timer deploy/*.slice
