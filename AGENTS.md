@@ -7,7 +7,7 @@
 - Single test: `python -m unittest tests.HappTest.test_xhttp`.
 - On Windows set `$env:PYTHONIOENCODING='utf-8'` first, otherwise Cyrillic output breaks.
 - Tests do not need live servers, x-ui DB, or secrets. LinksTest rewrites RU and sing-box paths to a temp dir.
-- CI is `.woodpecker.yml`: Python 3.12, install requirements, run the full suite. CI only tests; it does not deploy.
+- CI is `.woodpecker.yml`: Python 3.12, install requirements, run the full suite. CI only tests; it does not deploy. GitHub Actions mirror is `.github/workflows/ci.yml` (same Python 3.12 tests, shellcheck, and systemd unit verification with temporary ExecStart placeholders).
 
 ## Branches and deploy
 
